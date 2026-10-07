@@ -7,7 +7,7 @@ import time
 from typing import Any, Callable, Optional, List
 from rich.console import Console
 
-from app.lib.thread_history import ThreadManager
+# from app.lib.thread_history import ThreadManager
 from app.core.plugin_manager import PluginManager
 from app.core.media_manager import MediaManager
 
@@ -100,7 +100,6 @@ class MessageRouter:
         message: str,
         username: str,
         media: List[str] = None,
-        thread_history: Optional[ThreadManager] = None,
         aux: Any = None,
         user_id: str = "",
     ) -> None:
@@ -116,7 +115,6 @@ class MessageRouter:
             message: The message text
             username: Display name of the sender
             media: List of media file paths
-            thread_history: Thread history manager instance
             aux: Auxiliary data for routing response back to user
             user_id: Stable user ID for per-user data (e.g. Slack user ID)
         """

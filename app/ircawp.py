@@ -160,7 +160,6 @@ class Ircawp:
         message,
         username,
         media=[],
-        thread_history: ThreadManager = None,
         aux=None,
     ):
         """
