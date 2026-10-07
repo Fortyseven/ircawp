@@ -4,8 +4,6 @@ _archive
 .env*
 .ruff_cache
 .venv
-app/plugins/vendor/xtts_api_server/xtts_models/*
-attic
 config*.json
 config*.yml
 models
