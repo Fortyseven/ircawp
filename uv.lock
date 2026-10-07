@@ -1210,7 +1210,6 @@ requires-dist = [
     { name = "idna", specifier = ">=3.10" },
     { name = "multidict", specifier = ">=6.6.4" },
     { name = "numpy", specifier = ">=1.26.4" },
-    { name = "optimum-quanto", specifier = ">=0.2.7" },
     { name = "packaging", specifier = ">=25.0" },
     { name = "pillow", specifier = ">=11.1.0" },
     { name = "playwright", specifier = ">=1.56.0" },
