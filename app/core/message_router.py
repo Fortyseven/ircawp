@@ -102,21 +102,28 @@ class MessageRouter:
         media: List[str] = None,
         thread_history: Optional[ThreadManager] = None,
         aux: Any = None,
+        user_id: str = "",
     ) -> None:
         """
         Add a message to the processing queue.
 
+        Queue item layout (positional tuple):
+            (message, username, media, thread_history, aux, user_id)
+        where `username` is the display name (used for LLM prompt templating)
+        and `user_id` is the stable user ID (used for per-user data).
+
         Args:
             message: The message text
-            username: Username of the sender
+            username: Display name of the sender
             media: List of media file paths
             thread_history: Thread history manager instance
             aux: Auxiliary data for routing response back to user
+            user_id: Stable user ID for per-user data (e.g. Slack user ID)
         """
         if media is None:
             media = []
 
-        self.queue.put((message, username, media, thread_history, aux))
+        self.queue.put((message, username, media, thread_history, aux, user_id))
 
     def _message_queue_loop(self) -> None:
         """
@@ -134,7 +141,14 @@ class MessageRouter:
                 self.console.rule("[white on purple]START QUEUE ITEM PROCESSING")
 
                 # Get message from queue
-                message, user_id, incoming_media, thread_history, aux = self.queue.get()
+                (
+                    message,
+                    username,
+                    incoming_media,
+                    thread_history,
+                    aux,
+                    user_id,
+                ) = self.queue.get()
                 message = message.strip()
 
                 # Handle ^ prefix: prepend last generated image to media list
@@ -290,9 +304,12 @@ class MessageRouter:
 
                     # Otherwise, process as regular text message
                     else:
+                        # NOTE: the text/LLM path uses the display name for
+                        # {username} prompt templating (runInference). The
+                        # stable user_id is reserved for the plugin path.
                         inf_response, tool_images = self.process_text_callback(
                             message=message,
-                            user_id=user_id,
+                            user_id=username,
                             incoming_media=incoming_media,
                             aux=aux,
                         )

@@ -77,6 +77,8 @@ class Slack(Ircawp_Frontend):
                         media=[],  # Slash commands don't support file uploads
                         backend=backend_instance,
                         media_backend=media_backend_instance,
+                        # Stable Slack user ID for per-user data (UserStore)
+                        user_id=command.get("user_id", ""),
                     )
 
                     # Handle media response
@@ -109,6 +111,12 @@ class Slack(Ircawp_Frontend):
 
         self.bolt.event("message")(self.ingestEvent)
         SocketModeHandler(self.bolt, self.slack_creds["SLACK_APP_TOKEN"]).start()
+
+    def get_user_id(self, aux) -> str | None:
+        """Return the stable Slack user ID carried in aux (layout: (user_id, channel, say, body, thread_ts, conversation_id))."""
+        if aux and len(aux) > 0 and aux[0]:
+            return aux[0]
+        return None
 
     def ingestEvent(self, event, message, client, say, body):
         # Safely extract the user id. Some message subtypes (e.g. message_changed) nest the user.

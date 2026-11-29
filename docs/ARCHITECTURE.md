@@ -128,6 +128,9 @@ MediaManager
 URLExtractor
   └─→ Console (for logging)
 
+UserStore
+  └─→ SQLite (persistent per-user key/value data at <data_dir>/ircawp.db)
+
 Ircawp
   ├─→ Frontend (Slack, Discord, etc.)
   ├─→ Backend (OpenAI, Ollama, etc.)
@@ -135,7 +138,8 @@ Ircawp
   ├─→ MessageRouter
   ├─→ PluginManager
   ├─→ MediaManager
-  └─→ URLExtractor
+  ├─→ URLExtractor
+  └─→ UserStore
 ```
 
 ## Directory Structure

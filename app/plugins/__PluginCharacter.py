@@ -32,7 +32,9 @@ class PluginCharacter:
         media: list,
         backend: Ircawp_Backend,
         media_backend: MediaBackend | None = None,
+        user_id: str = "",
     ) -> tuple[str, str | dict]:
+        # user_id is accepted for signature parity with PluginBase (unused here)
         print(
             "STEALTH: PluginCharacter execute: ", query, media, backend, media_backend
         )

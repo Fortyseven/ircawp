@@ -10,5 +10,6 @@ config*.json
 config*.yml
 models
 prompts.sqlite3.thisisnotadatabase
+data/
 tmp
 docs/local/

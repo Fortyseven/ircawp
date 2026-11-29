@@ -12,6 +12,8 @@ from PIL import Image
 import numpy as np
 import requests
 
+from app.lib.prefs import resolve_location, no_location_message
+
 from app.backends.Ircawp_Backend import Ircawp_Backend
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
@@ -183,7 +185,17 @@ def doWeatherMap(
     media: list,
     backend: Ircawp_Backend,
     media_backend: MediaBackend = None,
+    user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
+    # Shared per-user default location (globals.location): --set-default,
+    # --clear-default, and the empty-query fallback
+    user_store = getattr(backend.parent, "user_store", None)
+    query, early_response = resolve_location(
+        query, user_id, user_store, backend.console, "weathermap"
+    )
+    if early_response is not None:
+        return early_response
+
     try:
         # Get API key from config
         api_key = backend.config.get("weather", {}).get("api_key")
@@ -198,12 +210,7 @@ def doWeatherMap(
         # Parse query
         location_query, layer_flag, zoom = _parse_query(query)
         if not location_query:
-            return (
-                "No location provided. Usage: /weathermap <location> [--temps|--clouds|--precip|--wind] [--zoom N]",
-                "",
-                True,
-                {},
-            )
+            return no_location_message("weathermap"), "", True, {}
 
         layer_code, layer_name = LAYERS[layer_flag]
 
@@ -246,5 +253,6 @@ plugin = PluginBase(
     msg_empty_query="No location provided. Usage: /weathermap <location> [--temps|--clouds|--precip|--wind]",
     msg_exception_prefix="WEATHER MAP ERROR",
     main=doWeatherMap,
+    prompt_required=False,
     use_imagegen=False,
 )

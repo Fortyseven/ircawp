@@ -10,6 +10,7 @@ from urllib.parse import quote_plus
 from app.backends.Ircawp_Backend import Ircawp_Backend
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.network import fetchHtml
+from app.lib.prefs import resolve_location, no_location_message
 from .__PluginBase import PluginBase
 from .weather import (
     _geocodeLocation,
@@ -246,7 +247,17 @@ def doForecast(
     media: list,
     backend: Ircawp_Backend,
     media_backend: MediaBackend = None,
+    user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
+    # Shared per-user default location (globals.location): --set-default,
+    # --clear-default, and the empty-query fallback
+    user_store = getattr(backend.parent, "user_store", None)
+    query, early_response = resolve_location(
+        query, user_id, user_store, backend.console, "forecast"
+    )
+    if early_response is not None:
+        return early_response
+
     try:
         # Get API key from config
         api_key = backend.config.get("weather", {}).get("api_key")
@@ -261,7 +272,7 @@ def doForecast(
         # Parse query for location and --full flag
         location, full = _parse_query(query)
         if not location:
-            return "No location provided", "", True, {}
+            return no_location_message("forecast"), "", True, {}
 
         # Step 1: Geocode the location query
         backend.console.log(f"[blue]Geocoding location: {location}")
@@ -304,5 +315,6 @@ plugin = PluginBase(
     msg_empty_query="No location provided",
     msg_exception_prefix="FORECAST ERROR",
     main=doForecast,
+    prompt_required=False,
     use_imagegen=False,
 )

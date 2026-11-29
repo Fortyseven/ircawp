@@ -1,10 +1,11 @@
 import argparse
 import importlib
+import os
 
 from rich import console as rich_console
 from rich.traceback import install
 from app.lib.thread_history import ThreadManager
-from app.core import MessageRouter, PluginManager, MediaManager, URLExtractor
+from app.core import MessageRouter, PluginManager, MediaManager, URLExtractor, UserStore
 from app.core.message_router import _conversation_history
 from app.core import message_router  # Access _plugin_context via module to avoid import staleness
 
@@ -43,6 +44,12 @@ class Ircawp:
 
         self.config = config
         self.max_egest_length = self.config.get("max_egest_length", 3500)
+
+        # Initialize per-user key/value store (persistent SQLite data)
+        data_dir = self.config.get("data_dir", "data")
+        self.user_store = UserStore(
+            db_path=os.path.join(data_dir, "ircawp.db"), console=self.console
+        )
 
         # Initialize backend
         self._init_backend()
@@ -163,7 +170,12 @@ class Ircawp:
             thread_history: Thread history manager instance
             aux (List, optional): Bundle of optional data needed to route the message back to the user.
         """
-        self.message_router.ingest(message, username, media, thread_history, aux)
+        # Canonical (stable) user ID for per-user data; fall back to the
+        # display name if the frontend can't provide a stable ID.
+        user_id = self.frontend.get_user_id(aux) or username
+        self.message_router.ingest(
+            message, username, media, thread_history, aux, user_id
+        )
 
     def _egest_message(self, message: str, media: list, aux: dict) -> None:
         """

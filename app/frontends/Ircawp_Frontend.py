@@ -29,3 +29,10 @@ class Ircawp_Frontend:
     @abc.abstractmethod
     def egestEvent(self, message, media, aux=None):
         pass
+
+    def get_user_id(self, aux) -> str | None:
+        """
+        Return the stable user ID for this aux payload, or None if the
+        frontend can't provide one. Used to key per-user data (UserStore).
+        """
+        return None

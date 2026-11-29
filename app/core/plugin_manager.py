@@ -84,7 +84,7 @@ class PluginManager:
         if media is None:
             media = []
 
-        # Execute the plugin
+        # Execute the plugin (user_id is the stable ID for per-user data)
         response, outgoing_media, skip_imagegen, meta = self.plugins[
             plugin_name
         ].execute(
@@ -92,6 +92,7 @@ class PluginManager:
             backend=self.backend,
             media=media,
             media_backend=self.imagegen,
+            user_id=user_id,
         )
 
         if self.debug:

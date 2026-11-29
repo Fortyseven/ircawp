@@ -1,5 +1,5 @@
 DEST_SSH_HOST:="wheeljack"
-DEST_SSH_PATH:="~/opt/ircawp-beta/"
+DEST_SSH_PATH:="~/opt/ircawp/"
 
 run:
 	uv run -m app
@@ -34,10 +34,14 @@ push-to-wheeljack:
         --exclude '.env' \
         --exclude='.git' \
         --exclude='.gitignore' \
+        --exclude='htmlcov' \
         --exclude='.vscode' \
         --exclude='_archive' \
         --exclude='models' \
+        --exclude='tmp' \
+        --exclude='tests' \
+        --exclude='data' \
         --exclude 'attic' \
         ./ {{DEST_SSH_HOST}}:{{DEST_SSH_PATH}}
     @echo "-----------------------------"
-    @ssh {{DEST_SSH_HOST}}
+    @ssh {{DEST_SSH_HOST}} "~/bin/ircawp-ctl restart ircawp && ~/bin/ircawp-ctl restart aimee"

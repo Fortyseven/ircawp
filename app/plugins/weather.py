@@ -9,6 +9,7 @@ from urllib.parse import quote_plus
 from app.backends.Ircawp_Backend import Ircawp_Backend
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.network import fetchHtml
+from app.lib.prefs import resolve_location
 from .__PluginBase import PluginBase
 
 
@@ -317,7 +318,17 @@ def doWeather(
     media: list,
     backend: Ircawp_Backend,
     media_backend: MediaBackend = None,
+    user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
+    # Shared per-user default location (globals.location): --set-default,
+    # --clear-default, and the empty-query fallback
+    user_store = getattr(backend.parent, "user_store", None)
+    query, early_response = resolve_location(
+        query, user_id, user_store, backend.console, "weather"
+    )
+    if early_response is not None:
+        return early_response
+
     try:
         # Get API key from config
         api_key = backend.config.get("weather", {}).get("api_key")
@@ -393,4 +404,6 @@ plugin = PluginBase(
     msg_exception_prefix="WTTR PROBLEMS",
     main=doWeather,
     use_imagegen=False,
+    # Empty queries are handled by doWeather (stored default or usage help)
+    prompt_required=False,
 )
