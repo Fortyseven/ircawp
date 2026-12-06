@@ -23,6 +23,16 @@ def _build_patterns(names: Iterable[str], is_flag: bool = False) -> List[str]:
     return patterns
 
 
+def has_invalid_argument(prompt: str, arg_specs: Dict[str, ArgumentSpec]) -> bool:
+    """True if the prompt contains a `--flag` that arg_specs does not define.
+
+    Catches typos (`--scalle 4`) before the parser silently leaves the token in
+    the prompt text, where it would be sent to the model as part of the request.
+    """
+    valid_args = {name for spec in arg_specs.values() for name in spec.get("names", [])}
+    return any(match not in valid_args for match in re.findall(r"--\w+", prompt))
+
+
 def help_arguments(arg_specs: Dict[str, ArgumentSpec]) -> str:
     help_text = "Available subcommands:\n"
 

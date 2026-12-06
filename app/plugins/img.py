@@ -5,7 +5,11 @@ Bot plugin that allows the user to pass a raw prompt to the system imagegen back
 from typing import Dict, Any
 from app.backends.Ircawp_Backend import Ircawp_Backend
 from app.media_backends.MediaBackend import MediaBackend
-from app.lib.args import parse_arguments as generic_parse_arguments, help_arguments
+from app.lib.args import (
+    parse_arguments as generic_parse_arguments,
+    help_arguments,
+    has_invalid_argument,
+)
 from .__PluginBase import PluginBase
 
 
@@ -73,17 +77,6 @@ def _parse_arguments(prompt: str) -> tuple[str, Dict[str, Any], str | None]:
     return generic_parse_arguments(prompt, ARG_SPECS)
 
 
-def _has_invalid_argument(prompt: str) -> bool:
-    import re
-
-    matches = re.findall(r"--\w+", prompt)
-    valid_args = {name for spec in ARG_SPECS.values() for name in spec["names"]}
-    for match in matches:
-        if match not in valid_args:
-            return True
-    return False
-
-
 def img(
     prompt: str,
     media: list,
@@ -107,7 +100,7 @@ def img(
             {},
         )
 
-    if _has_invalid_argument(prompt):
+    if has_invalid_argument(prompt, ARG_SPECS):
         backend.console.log(
             "[yellow on black] Detected command-line style arguments in prompt"
         )

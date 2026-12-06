@@ -3,7 +3,8 @@
 Replaces direct backend instantiation with HTTP calls to the media-server.
 Maintains the same execute() signature so all plugin call-sites remain unchanged.
 
-Uses the OpenAI-compatible JSON API (POST /images/generations, POST /images/edits).
+Uses the OpenAI-compatible JSON API (POST /images/generations,
+POST /images/edits, POST /images/upscales).
 """
 
 import base64
@@ -12,6 +13,32 @@ from pathlib import Path
 
 import requests
 import urllib3
+
+# Image types the media-server accepts as inline base64 input. Anything else
+# falls back to PNG, which the server sniffs anyway.
+MIME_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+
+def image_data_url(path: str) -> str | None:
+    """Encode a local image file as a base64 data URL, or None if not a file.
+
+    The media-server rejects external URLs, so every input image has to be
+    inlined before it can be posted.
+    """
+    file_path = Path(path)
+    if not file_path.is_file():
+        return None
+
+    with open(file_path, "rb") as handle:
+        image_b64 = base64.b64encode(handle.read()).decode("ascii")
+
+    mime = MIME_BY_EXT.get(file_path.suffix.lower(), "image/png")
+    return f"data:{mime};base64,{image_b64}"
 
 
 class MediaBackend:
@@ -90,77 +117,111 @@ class MediaBackend:
         # If there are input media, use /images/edits
         if has_media:
             url = f"{self.server_url}/images/edits"
-
-            # Encode media as base64 data URLs
-            images = []
-            for media_path in media:
-                path = Path(media_path)
-                if path.is_file():
-                    with open(path, "rb") as f:
-                        image_bytes = f.read()
-                    image_b64 = base64.b64encode(image_bytes).decode("ascii")
-                    ext = path.suffix.lower()
-                    mime_map = {
-                        ".png": "image/png",
-                        ".jpg": "image/jpeg",
-                        ".jpeg": "image/jpeg",
-                        ".webp": "image/webp",
-                    }
-                    mime = mime_map.get(ext, "image/png")
-                    images.append({"image_url": f"data:{mime};base64,{image_b64}"})
-
-            body["images"] = images
+            body["images"] = [
+                data_url
+                for data_url in (image_data_url(path) for path in media)
+                if data_url is not None
+            ]
         else:
             url = f"{self.server_url}/images/generations"
 
+        suffix = f".{batch_id}.png" if batch_id is not None else ".png"
+        local_path, revised_prompt = self._post_image_request(url, body, suffix)
+
+        # Get final prompt from revised_prompt if available
+        final_prompt = revised_prompt or prompt
+        self.last_imagegen_prompt = final_prompt
+
+        return local_path, final_prompt
+
+    def upscale(
+        self,
+        image_path: str,
+        upscale_factor: int | None = None,
+        creativity: int | None = None,
+        model: str | None = None,
+    ) -> str:
+        """Upscale or enhance one image via POST /images/upscales (no prompt).
+
+        Args:
+            image_path: Local path to the input image
+            upscale_factor: 1 (enhance at native size), 2 or 4; None = server default
+            creativity: 0 (faithful to input) - 8 (more generated detail);
+                None = server default
+            model: Upscaler backend id; None = let the server pick its default
+
+        Returns:
+            str: Local path to the upscaled image
+        """
+        data_url = image_data_url(image_path)
+        if data_url is None:
+            raise RuntimeError(f"Input image not found: {image_path}")
+
+        body: dict = {
+            "image": {"image_url": data_url},
+            "verbose": True,  # bot-originated requests log full details
+        }
+        if model:
+            body["model"] = model
+        if upscale_factor is not None:
+            body["upscale_factor"] = upscale_factor
+        if creativity is not None:
+            body["creativity"] = creativity
+
+        local_path, _ = self._post_image_request(
+            f"{self.server_url}/images/upscales", body
+        )
+        return local_path
+
+    def _post_image_request(
+        self, url: str, body: dict, suffix: str = ".png"
+    ) -> tuple[str, str | None]:
+        """POST a request that returns an image and save the result to a temp file.
+
+        Shared by every image route: same response envelope, same temp-file
+        naming, and the same mapping of server errors onto RuntimeError.
+
+        Returns:
+            tuple[str, str | None]: (local_image_path, revised_prompt or None)
+        """
+        # Disable SSL verification for self-signed / private CA certs.
+        # Safe for private/home setups; for production, trust the CA instead.
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
         try:
-            # Disable SSL verification for self-signed / private CA certs.
-            # Safe for private/home setups; for production, trust the CA instead.
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             response = requests.post(url, json=body, verify=False)
             response.raise_for_status()
-            result = response.json()
 
             # Extract the first image from the response
-            data = result.get("data", [])
+            data = response.json().get("data", [])
             if not data:
                 raise ValueError("No image data in response")
 
-            image_b64 = data[0].get("b64_json", "")
-            image_bytes = base64.b64decode(image_b64)
+            image_bytes = base64.b64decode(data[0].get("b64_json", ""))
 
-            # Determine extension from content (default to png)
-            ext = ".png"
+            local_path = tempfile.NamedTemporaryFile(
+                suffix=suffix, delete=False, dir="/tmp"
+            ).name
+            with open(local_path, "wb") as handle:
+                handle.write(image_bytes)
 
-            # Write to temp file
-            if batch_id is not None:
-                local_path = tempfile.NamedTemporaryFile(
-                    suffix=f".{batch_id}{ext}", delete=False, dir="/tmp"
-                ).name
-            else:
-                local_path = tempfile.NamedTemporaryFile(
-                    suffix=ext, delete=False, dir="/tmp"
-                ).name
-
-            with open(local_path, "wb") as f:
-                f.write(image_bytes)
-
-            # Get final prompt from revised_prompt if available
-            final_prompt = data[0].get("revised_prompt", prompt)
-            self.last_imagegen_prompt = final_prompt
-
-            return local_path, final_prompt
+            return local_path, data[0].get("revised_prompt")
 
         except requests.exceptions.HTTPError as e:
-            # Surface the actual server error response
-            try:
-                error_detail = response.json().get("detail", str(e))
-            except Exception:
-                error_detail = (
-                    response.text[:200] if hasattr(response, "text") else str(e)
-                )
-            raise RuntimeError(
-                f"Media server error ({response.status_code}): {error_detail}"
-            ) from e
+            raise RuntimeError(_http_error_message(e)) from e
         except requests.exceptions.RequestException as e:
             raise RuntimeError(f"Media server request failed: {e}") from e
+
+
+def _http_error_message(error: requests.exceptions.HTTPError) -> str:
+    """Build a readable message from a failed request, surfacing the server's detail."""
+    response = error.response
+    if response is None:
+        return f"Media server error: {error}"
+
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        detail = response.text[:200] if hasattr(response, "text") else str(error)
+
+    return f"Media server error ({response.status_code}): {detail}"
