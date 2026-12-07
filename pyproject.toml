@@ -15,6 +15,7 @@ dependencies = [
     "async-timeout>=5.0.1",
     "attrs>=25.3.0",
     "autopep8>=2.3.2",
+    "av>=11,<19",  # PyAV 19 removed av.open(metadata_errors=...) which faster-whisper 1.2.1 requires
     "beautifulsoup4>=4.13.5",
     "certifi>=2025.8.3",
     "charset-normalizer>=3.4.3",
