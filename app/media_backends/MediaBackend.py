@@ -44,14 +44,23 @@ def image_data_url(path: str) -> str | None:
 class MediaBackend:
     """HTTP client wrapper for the media-server image generation API."""
 
-    def __init__(self, server_url: str, backend_id: str = "flux2klein"):
+    def __init__(
+        self,
+        server_url: str,
+        backend_id: str | None = None,
+        edits_backend_id: str | None = None,
+    ):
         """
         Args:
             server_url: Base URL of the media-server (e.g. "http://localhost:8100")
             backend_id: Default backend to use (e.g. "flux2klein")
+            edits_backend_id: Optional backend for /images/edits. When set,
+                edits use this model instead of backend_id; when None, both
+                generations and edits use backend_id.
         """
         self.server_url = server_url.rstrip("/")
         self.backend_id = backend_id
+        self.edits_backend_id = edits_backend_id or backend_id
         self.last_imagegen_prompt = None
 
     def execute(
@@ -117,6 +126,8 @@ class MediaBackend:
         # If there are input media, use /images/edits
         if has_media:
             url = f"{self.server_url}/images/edits"
+            if self.edits_backend_id:
+                body["model"] = self.edits_backend_id
             body["images"] = [
                 data_url
                 for data_url in (image_data_url(path) for path in media)

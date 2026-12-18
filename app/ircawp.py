@@ -128,17 +128,25 @@ class Ircawp:
             server_url = imagegen_config.get(
                 "media_server_url", "http://localhost:8100"
             )
+            edits_backend_id = imagegen_config.get("backend_edits")
         else:
             backend_id = None
             server_url = None
+            edits_backend_id = None
 
         if backend_id:
             self.console.log(
                 f"- [yellow]Setting up image generator:[/yellow] {backend_id}"
             )
+            if edits_backend_id:
+                self.console.log(f"  edits backend: {edits_backend_id}")
             self.console.log(f"  media-server: {server_url}")
 
-            self.imagegen = MediaBackend(server_url=server_url, backend_id=backend_id)
+            self.imagegen = MediaBackend(
+                server_url=server_url,
+                backend_id=backend_id,
+                edits_backend_id=edits_backend_id,
+            )
 
             if hasattr(self.backend, "update_media_backend"):
                 self.backend.update_media_backend(self.imagegen)
