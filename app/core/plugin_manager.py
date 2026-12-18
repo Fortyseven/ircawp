@@ -73,13 +73,17 @@ class PluginManager:
         Returns:
             Tuple of (response_text, media_filename, skip_imagegen, metadata)
         """
+        # Plugin names are registered lowercase; match commands case-insensitively
+        plugin_name = plugin_name.lower()
+
         if not self.has_plugin(plugin_name):
             return f"Plugin {plugin_name} not found.", None, True, {}
 
         self.console.log(f"[white on green]Processing plugin: {plugin_name}")
 
-        # Remove the plugin command from the message
-        clean_message = message.replace(f"/{plugin_name}", "").strip()
+        # Remove the plugin command (the leading token) from the message
+        parts = message.split(" ", 1)
+        clean_message = parts[1].strip() if len(parts) > 1 else ""
 
         if media is None:
             media = []
@@ -116,7 +120,7 @@ class PluginManager:
         if not message.startswith("/"):
             return False
 
-        plugin_name = message.split(" ")[0][1:]
+        plugin_name = message.split(" ")[0][1:].lower()
         return self.has_plugin(plugin_name)
 
     def get_plugin_name_from_message(self, message: str) -> Optional[str]:
@@ -132,5 +136,5 @@ class PluginManager:
         if not message.startswith("/"):
             return None
 
-        plugin_name = message.split(" ")[0][1:]
+        plugin_name = message.split(" ")[0][1:].lower()
         return plugin_name if self.has_plugin(plugin_name) else None
