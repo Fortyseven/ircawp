@@ -47,6 +47,7 @@ Ircawp (coordinator)
 - `POST /images/edits` — image editing
 - Backends: flux2klein, zimageturbo, hyper_sdxl, sdxs, sd15, upscaler
 - Config: `media-server/config.yml`
+- Source can be found outside the repo at `../media-server` from the root.
 
 See `docs/ARCHITECTURE.md` for full diagrams and message flow.
 

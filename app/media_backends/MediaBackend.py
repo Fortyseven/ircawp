@@ -128,8 +128,9 @@ class MediaBackend:
             url = f"{self.server_url}/images/edits"
             if self.edits_backend_id:
                 body["model"] = self.edits_backend_id
+            # Server expects a list of {"image_url": ...} objects, not bare strings
             body["images"] = [
-                data_url
+                {"image_url": data_url}
                 for data_url in (image_data_url(path) for path in media)
                 if data_url is not None
             ]
