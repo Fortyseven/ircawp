@@ -252,7 +252,7 @@ def public_only_proxy():
     the first URL isn't enough. This checks every connection it makes.
     """
     with _ProxyServer(("127.0.0.1", 0), _ProxyHandler) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
         try:
             yield f"http://127.0.0.1:{server.server_address[1]}"
         finally:

@@ -1,6 +1,8 @@
 import queue
+from pathlib import Path
 import pytest
 
+from app.core import message_router
 from app.core.message_router import MessageRouter
 from app.core.plugin_manager import PluginManager
 from app.core.media_manager import MediaManager
@@ -230,3 +232,31 @@ def test_message_router_survives_a_failing_item(mock_console, mock_agent):
     assert "error occurred" in replies.get(timeout=5)
     router.ingest("hello", "bob")
     assert replies.get(timeout=5) == "ok"
+
+
+def test_last_image_prefix_works_repeatedly(tmp_path, mock_console, monkeypatch):
+    last_image = tmp_path / "last.png"
+    last_image.write_bytes(b"image")
+    monkeypatch.setattr(message_router, "LAST_GENERATED_IMAGE_PATH", str(last_image))
+    seen = []
+
+    def process_text(message, username, user_id, incoming_media, aux):
+        seen.append((message, Path(incoming_media[0]).read_bytes(), incoming_media[0]))
+        return "ok", []
+
+    router = MessageRouter(
+        console=mock_console,
+        process_text_callback=process_text,
+        plugin_manager=None,
+        media_manager=MediaManager(console=mock_console, media_dir=str(tmp_path)),
+        egest_callback=lambda **kwargs: None,
+        config={},
+    )
+    for _ in range(2):
+        router._process_queue_item(("^ describe this", "Ann", [], None, None, "U1"))
+
+    assert [(message, data) for message, data, _ in seen] == [
+        ("describe this", b"image")
+    ] * 2
+    assert last_image.exists()
+    assert not any(Path(path).exists() for _, _, path in seen)  # copies are cleaned up

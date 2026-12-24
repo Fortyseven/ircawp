@@ -13,3 +13,4 @@ prompts.sqlite3.thisisnotadatabase
 data/
 tmp
 docs/local/
+TODO.md

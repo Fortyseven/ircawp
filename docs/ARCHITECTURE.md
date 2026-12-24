@@ -188,7 +188,8 @@ The system prompt includes the sender's saved settings, currently the location s
 Users and web pages choose these URLs, and the bot sits inside your network. Fetch them only with
 `fetch_text` in `app/lib/public_web.py`, or `fetchHtmlWithJs` for pages that need JavaScript. Both refuse
 private addresses on every connection, including redirects. Plain `fetchHtml` doesn't, so use it only
-for fixed addresses such as an API.
+for fixed addresses such as an API. Anything else that connects to a host someone chose, like
+`network_ping`, should connect to an address returned by `resolve_public`.
 
 `web_search` tries each engine in `app/agent/tools/web_search/engines.py` until one gives results: SearXNG
 if configured, then DuckDuckGo, Bing and Mojeek. The last three are parsed from HTML, so expect to fix a
