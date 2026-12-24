@@ -241,11 +241,11 @@ The matrix is automatically added to the system prompt when tools are enabled:
 ```
 Tool Expertise Matrix:
 ────────────────────────────────────────────────────────────
-  algebra........................... calculator, advanced_calculator
+  algebra........................... calculator
   arithmetic......................... calculator
   availability....................... network_ping
   biography.......................... wikipedia
-  calculations....................... calculator, advanced_calculator
+  calculations....................... calculator
   climate........................... get_weather
   connectivity....................... network_ping
   definitions........................ wikipedia
@@ -258,11 +258,10 @@ Tool Expertise Matrix:
   history........................... wikipedia
   knowledge.......................... wikipedia
   latency........................... network_ping
-  mathematics........................ calculator, advanced_calculator
+  mathematics........................ calculator
   meteorology........................ get_weather
   network-data....................... network_whois
   networking......................... network_ping
-  precision-math..................... advanced_calculator
   registration....................... network_whois
   research........................... wikipedia
   temperature........................ get_weather

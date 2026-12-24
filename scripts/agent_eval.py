@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.agent import Agent  # noqa: E402
 
-CALC = {"calculator", "advanced_calculator"}
+CALC = {"calculator"}
 NONE: set[str] = set()
 ANY = None
 

@@ -201,7 +201,7 @@ Tools are automatically discovered on import. No registration needed!
 
 See the included tools for examples:
 - `weather/` - Class-based tool with external API calls
-- `calculator/` - Decorator-based tool with Pydantic schemas
+- `calculator/` - Decorator-based tool
 - `example/` - Simple class-based tool
 
 ## Migration from Class-Based to Decorator-Based

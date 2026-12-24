@@ -9,7 +9,7 @@ Usage examples:
   python scripts/tool_diag.py list
   python scripts/tool_diag.py describe get_weather
   python scripts/tool_diag.py invoke get_weather --arg location=Tokyo
-  python scripts/tool_diag.py invoke advanced_calculator --arg expression="2+2*5" --arg precision=4
+  python scripts/tool_diag.py invoke calculator --arg expression="2+2*5"
 
 You can also pass JSON args:
   python scripts/tool_diag.py invoke get_weather --json '{"location": "Tokyo"}'
