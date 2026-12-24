@@ -1,17 +1,19 @@
 DEST_SSH_HOST:="wheeljack"
 DEST_SSH_PATH:="~/opt/ircawp/"
+# The media-server is a separate project, expected beside this one
+MEDIA_SERVER_PATH:="../media-server"
 
 run:
 	uv run -m app
 
 media-server:
-    cd media-server && uv run -m app.main
+    cd {{MEDIA_SERVER_PATH}} && uv run -m app.main
 
 media-server-build:
-    cd media-server/frontend && npm install && npm run build
+    cd {{MEDIA_SERVER_PATH}}/frontend && npm install && npm run build
 
 media-server-dev:
-    cd media-server/frontend && npm run dev
+    cd {{MEDIA_SERVER_PATH}}/frontend && npm run dev
 
 aimee:
 	uv run -m app --config ./config.aimee.yml
