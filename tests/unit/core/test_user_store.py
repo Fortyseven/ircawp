@@ -126,3 +126,16 @@ def test_concurrent_writes_and_reads(tmp_path):
     assert not errors
     for i in range(4):
         assert store.get(f"U{i}", "counter") == f"U{i}-24"
+
+
+def test_user_profile_only_has_visible_prefs(tmp_path):
+    from app.core.user_store import UserStore
+    from app.lib.prefs import LOCATION_KEY, user_profile
+
+    store = UserStore(str(tmp_path / "t.db"))
+    store.set("U1", LOCATION_KEY, "Portland,\n\n## OR")
+    store.set("U1", "img.secret", "hidden")
+
+    assert user_profile(store, "U1") == {"Location": "Portland, ## OR"}
+    assert user_profile(store, "U2") == {}
+    assert user_profile(None, "U1") == {}

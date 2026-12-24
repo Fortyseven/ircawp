@@ -20,6 +20,19 @@ CONTENT_VOTE_MAX_CANDIDATES = 5
 CONTENT_VOTE_MAX_CHARS = 1200
 console = Console()
 
+# Wikimedia blocks clients that pose as browsers, so identify as a bot.
+# https://w.wiki/4wJS also asks for contact details; add yours here if you like.
+HEADERS = {"User-Agent": "SmallChatBot/1.0 (python-requests)"}
+
+
+def _fetch(url: str, **kwargs) -> str:
+    return fetchHtml(url, headers=HEADERS, **kwargs)
+
+
+def _is_outage(result: str) -> bool:
+    """True if a fetch failed for a reason other than a missing page."""
+    return result.startswith("[fetchHtml]") and "404" not in result
+
 
 def _fetch_wikipedia_extract(topic: str, max_chars: int = 8000) -> tuple[bool, str]:
     """Fetch a plain-text extract from the MediaWiki API.
@@ -39,7 +52,7 @@ def _fetch_wikipedia_extract(topic: str, max_chars: int = 8000) -> tuple[bool, s
         f"&titles={quote_plus(topic)}"
     )
 
-    raw = fetchHtml(api_url, allow_redirects=True, timeout=12)
+    raw = _fetch(api_url, allow_redirects=True, timeout=12)
     if isinstance(raw, str) and raw.startswith("[fetchHtml]"):
         return False, raw
     if not isinstance(raw, str):
@@ -268,7 +281,7 @@ def _fetch_wikipedia_article(
         return True, extract
 
     url_query = f"https://en.wikipedia.org/w/index.php?action=raw&title={quote_plus(base_topic)}"
-    raw_content = fetchHtml(url_query, allow_redirects=True, timeout=12)
+    raw_content = _fetch(url_query, allow_redirects=True, timeout=12)
 
     if DEBUG:
         console.log("[cyan]WIKIPEDIA TOOL FETCHED URL:", url_query)
@@ -320,7 +333,7 @@ def _search_wikipedia(query: str, limit: int = SEARCH_RESULTS_LIMIT) -> list[dic
         f"action=query&list=search&format=json&utf8=1&srlimit={limit}&srsearch={quote_plus(query)}"
     )
 
-    raw_json = fetchHtml(search_url, allow_redirects=True, timeout=8, bypass_cache=True)
+    raw_json = _fetch(search_url, allow_redirects=True, timeout=8, bypass_cache=True)
 
     if DEBUG:
         console.log("[cyan]WIKIPEDIA SEARCH URL:", search_url)
@@ -352,13 +365,13 @@ def _search_wikipedia(query: str, limit: int = SEARCH_RESULTS_LIMIT) -> list[dic
         return []
 
 
-def _select_candidate_with_llm(query: str, candidates: list[dict], backend=None) -> int:
+def _select_candidate_with_llm(query: str, candidates: list[dict], agent=None) -> int:
     """Use the LLM to pick the best matching search result.
 
     Returns the index of the chosen candidate (0-based) or -1 if none selected.
     """
 
-    if not candidates or backend is None:
+    if not candidates or agent is None:
         return -1
 
     candidate_lines = []
@@ -379,10 +392,9 @@ def _select_candidate_with_llm(query: str, candidates: list[dict], backend=None)
     )
 
     try:
-        response, _ = backend.runInference(
+        response = agent.complete(
             prompt=prompt,
             system_prompt="Select the best Wikipedia article candidate for the user's request.",
-            use_tools=False,
             temperature=0.0,
         )
     except Exception as e:
@@ -402,7 +414,7 @@ def _select_candidate_with_llm(query: str, candidates: list[dict], backend=None)
 
 
 def _select_candidate_with_content(
-    query: str, candidates: list[dict], backend=None
+    query: str, candidates: list[dict], agent=None
 ) -> int:
     """Use condensed article content to pick the best match.
 
@@ -410,7 +422,7 @@ def _select_candidate_with_content(
     footprint (lead + infobox), then asks the LLM to pick the best. Returns index or -1.
     """
 
-    if not candidates or backend is None:
+    if not candidates or agent is None:
         return -1
 
     limited_candidates = candidates[:CONTENT_VOTE_MAX_CANDIDATES]
@@ -452,10 +464,9 @@ def _select_candidate_with_content(
     )
 
     try:
-        response, _ = backend.runInference(
+        response = agent.complete(
             prompt=prompt,
             system_prompt="Select the best Wikipedia article candidate using condensed page content.",
-            use_tools=False,
             temperature=0.0,
         )
     except Exception as e:
@@ -502,7 +513,7 @@ class WikipediaInput(BaseModel):
         "general-information",
     ],
 )
-def wikipedia(query: str, backend=None) -> str:
+def wikipedia(query: str, agent=None) -> str:
     """Look up a topic on Wikipedia and return condensed article content with a source link."""
     try:
         topic = query.strip() if isinstance(query, str) else ""
@@ -512,23 +523,25 @@ def wikipedia(query: str, backend=None) -> str:
         success, result = _fetch_wikipedia_article(topic)
         if success:
             return result
+        if _is_outage(result):
+            return f"Error: Wikipedia could not be reached, so it is unknown whether an article exists. {result}"
 
         # Attempt search fallback when the direct page is missing
         candidates = _search_wikipedia(topic, limit=SEARCH_RESULTS_LIMIT)
         if not candidates:
             return f"Wikipedia does not have an article titled '{topic}', and no close matches were found via search."
 
-        chosen_idx = _select_candidate_with_llm(topic, candidates, backend)
+        chosen_idx = _select_candidate_with_llm(topic, candidates, agent)
 
         # If multiple candidates or no initial pick, run a second pass using condensed content
-        if backend and (chosen_idx == -1 or len(candidates) > 1):
+        if agent and (chosen_idx == -1 or len(candidates) > 1):
             try:
                 console.log(
                     f"[cyan]WIKIPEDIA content vote: {len(candidates)} candidates for '{topic}'"
                 )
             except Exception:
                 pass
-            content_idx = _select_candidate_with_content(topic, candidates, backend)
+            content_idx = _select_candidate_with_content(topic, candidates, agent)
             if content_idx != -1:
                 chosen_idx = content_idx
 

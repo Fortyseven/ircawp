@@ -6,7 +6,7 @@ import json
 import datetime
 from urllib.parse import quote_plus
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.network import fetchHtml
 from app.lib.prefs import resolve_location
@@ -316,22 +316,22 @@ def process_weather_json(json_text: str, location_name: str) -> tuple[str, str]:
 def doWeather(
     query: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
     user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
     # Shared per-user default location (globals.location): --set-default,
     # --clear-default, and the empty-query fallback
-    user_store = getattr(backend.parent, "user_store", None)
+    user_store = getattr(agent.parent, "user_store", None)
     query, early_response = resolve_location(
-        query, user_id, user_store, backend.console, "weather"
+        query, user_id, user_store, agent.console, "weather"
     )
     if early_response is not None:
         return early_response
 
     try:
         # Get API key from config
-        api_key = backend.config.get("weather", {}).get("api_key")
+        api_key = agent.config.get("weather", {}).get("api_key")
         if not api_key:
             return (
                 "Weather API key not configured. Add 'weather.api_key' to config.yml",
@@ -340,22 +340,22 @@ def doWeather(
                 {},
             )
 
-        disable_imagegen = backend.config.get("weather", {}).get(
+        disable_imagegen = agent.config.get("weather", {}).get(
             "disable_imagegen", False
         )
 
         # Step 1: Geocode the location query
-        backend.console.log(f"[blue]Geocoding location: {query}")
+        agent.console.log(f"[blue]Geocoding location: {query}")
         location_name, lat, lon = _geocodeLocation(query, api_key)
-        backend.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
+        agent.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
 
         # Step 2: Fetch weather data using coordinates (imperial units)
         weather_url = f"https://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&units=imperial&appid={api_key}"
-        backend.console.log(f"[blue]Fetching weather from: {weather_url}")
+        agent.console.log(f"[blue]Fetching weather from: {weather_url}")
         content = fetchHtml(weather_url, bypass_cache=True)
 
         # Debug: Log first 200 chars of response
-        backend.console.log(f"[yellow]API Response preview: {content[:200]}")
+        agent.console.log(f"[yellow]API Response preview: {content[:200]}")
 
         processed, prompt = process_weather_json(content, location_name)
 
@@ -365,18 +365,18 @@ def doWeather(
         # Only attempt image generation if a media backend is available
         if media_backend and not disable_imagegen:
             try:
-                backend.console.log(
+                agent.console.log(
                     f"[blue]Generating weather image with prompt: {prompt}"
                 )
                 image_path, final_prompt = media_backend.execute(
                     prompt=prompt,
                     config={"aspect": "16:9"},
-                    backend=backend,
+                    agent=agent,
                 )
                 skip_imagegen = False
             except Exception as img_e:
                 # Log via backend console if available; still return text result
-                backend.console.log(f"[yellow]Image generation failed: {img_e}")
+                agent.console.log(f"[yellow]Image generation failed: {img_e}")
                 image_path = ""
                 skip_imagegen = True
 

@@ -48,7 +48,6 @@ class Slack(Ircawp_Frontend):
     ###############################
     def start(self):
         from app.plugins import PLUGINS
-        from app.lib.config import config
 
         self.bolt = App(token=self.slack_creds["SLACK_BOT_TOKEN"])
 
@@ -57,15 +56,15 @@ class Slack(Ircawp_Frontend):
         self.console.log(f"[black on light_salmon3]Bot user id: {self.bot_user_id}")
 
         # Register dynamic slash commands for plugins (except blacklisted)
-        blacklist = set(config.get("llm", {}).get("plugin_blacklist", []))
+        blacklist = set(self.config.get("llm", {}).get("plugin_blacklist", []))
         self.console.log(f"[black on light_salmon3]Plugin blacklist: {blacklist}")
 
         def make_plugin_handler(plugin_name):
             def handler(ack, respond, command):
                 ack()
                 try:
-                    # Get backend instance from parent if available
-                    backend_instance = self.parent.backend if self.parent else None
+                    # Get the agent from the parent if available
+                    backend_instance = self.parent.agent if self.parent else None
                     media_backend_instance = (
                         self.parent.imagegen if self.parent else None
                     )
@@ -75,7 +74,7 @@ class Slack(Ircawp_Frontend):
                     ].execute(
                         query=command["text"],
                         media=[],  # Slash commands don't support file uploads
-                        backend=backend_instance,
+                        agent=backend_instance,
                         media_backend=media_backend_instance,
                         # Stable Slack user ID for per-user data (UserStore)
                         user_id=command.get("user_id", ""),

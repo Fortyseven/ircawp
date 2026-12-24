@@ -7,7 +7,7 @@ The tool calling system allows LLMs to extend their capabilities by calling exte
 ### Structure
 
 ```
-app/backends/tools/
+app/agent/tools/
 ├── __init__.py           # Tool discovery and registration
 ├── ToolBase.py           # Base class for all tools
 └── example/              # Example tool implementation
@@ -19,7 +19,7 @@ app/backends/tools/
 
 #### ToolBase
 Base class that all tools must inherit from. Provides:
-- Access to the LLM backend (for making additional inferences)
+- Access to the agent (for extra LLM calls)
 - Access to the media backend (for image generation)
 - Console for logging
 - Abstract `execute()` method for tool logic
@@ -34,10 +34,10 @@ Data class for tool execution results containing:
 
 ### 1. Create Tool Directory
 
-Create a new subdirectory under `app/backends/tools/`:
+Create a new subdirectory under `app/agent/tools/`:
 
 ```bash
-mkdir -p app/backends/tools/my_tool
+mkdir -p app/agent/tools/my_tool
 ```
 
 ### 2. Implement Tool Class
@@ -114,35 +114,9 @@ Create `__init__.py` in your tool directory:
 
 Tools are automatically discovered on import. No registration needed!
 
-## Using Tools in Code
+## Disabling a Tool
 
-### Enable/Disable Tools Globally
-
-In `config.yml`:
-
-```yaml
-openai:
-    api_url: https://api.openai.com
-    api_key: your-key
-    model: gpt-4
-    tools_enabled: true
-```
-
-### Bypass Tools for Specific Inference
-
-```python
-# With tools (default)
-response = backend.runInference(
-    prompt="What's the weather like?",
-    use_tools=True
-)
-
-# Without tools
-response = backend.runInference(
-    prompt="Just respond directly",
-    use_tools=False
-)
-```
+Prefix its directory name with `_`, or move it to `_disabled/`.
 
 ## Tool Capabilities
 
@@ -151,20 +125,17 @@ response = backend.runInference(
 Tools have access to:
 
 ```python
-self.backend         # The LLM backend - make additional inferences
+self.agent           # The agent - self.agent.complete() makes one LLM call
 self.media_backend   # Media generation backend - create images
 self.console         # Rich console for logging
 ```
 
-Example using backend:
+Example using the agent:
 
 ```python
 def execute(self, **kwargs):
     # Make an additional LLM call
-    summary = self.backend.runInference(
-        prompt="Summarize this: " + kwargs.get("text"),
-        use_tools=False  # Don't recurse into tools
-    )
+    summary = self.agent.complete("Summarize this: " + kwargs.get("text"))
     return ToolResult(text=summary)
 ```
 
@@ -183,7 +154,7 @@ def execute(self, **kwargs):
     )
 ```
 
-Images are automatically converted to data URIs and included in the conversation.
+The first image is posted with the reply.
 
 ### Error Handling
 
@@ -202,16 +173,9 @@ def execute(self, **kwargs):
 
 ## How It Works
 
-1. **Tool Discovery**: On backend initialization, all tools in `app/backends/tools/*/tool.py` are discovered and instantiated
-2. **Schema Generation**: Each tool's `get_schema()` method provides its OpenAI function definition
-3. **Inference**: When `runInference()` is called with `use_tools=True`:
-   - Tool schemas are passed to the LLM
-   - If LLM decides to call a tool, the function name and arguments are extracted
-   - Tool is executed with the provided arguments
-   - Tool result (text + images) is added to the conversation
-   - A second LLM call is made with the tool results
-   - Final response is returned
-4. **Bypass**: Setting `use_tools=False` skips all tool logic
+The agent offers every registered tool to the model. When the model calls one, the tool runs and its
+text goes back to the model, which can call more tools or answer. Long results are truncated. Images
+go to the user, not the model. See [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-agent).
 
 ## Best Practices
 
@@ -219,7 +183,7 @@ def execute(self, **kwargs):
 2. **Parameter Validation**: Validate parameters in `execute()` and provide sensible defaults
 3. **Logging**: Use `self.log()` to track tool execution for debugging
 4. **Error Messages**: Return helpful error messages in ToolResult when things go wrong
-5. **Avoid Recursion**: When calling `backend.runInference()` from a tool, set `use_tools=False`
+5. **Untrusted Arguments**: Never pass arguments to a shell or `eval`; see `app/lib/safe_exec.py`
 6. **Test Independently**: Test tool logic separately before integrating with LLM
 
 ## Example: Weather Tool

@@ -1,5 +1,5 @@
 """
-Tests for the tool framework in app/backends/tools/.
+Tests for the tool framework in app/agent/tools/.
 
 Tests tool discovery, registration, schema generation, and ToolManager functionality.
 """
@@ -15,10 +15,10 @@ class TestToolBase:
     """Tests for ToolBase class."""
 
     def test_tool_base_initialization(
-        self, mock_backend, mock_media_backend, mock_console
+        self, mock_agent, mock_media_backend, mock_console
     ):
         """Test ToolBase initialization with dependencies."""
-        from app.backends.tools.ToolBase import ToolBase
+        from app.agent.tools.ToolBase import ToolBase
 
         class TestTool(ToolBase):
             name = "test_tool"
@@ -28,10 +28,10 @@ class TestToolBase:
                 pass
 
         tool = TestTool(
-            backend=mock_backend, media_backend=mock_media_backend, console=mock_console
+            agent=mock_agent, media_backend=mock_media_backend, console=mock_console
         )
 
-        assert tool.backend == mock_backend
+        assert tool.agent == mock_agent
         assert tool.media_backend == mock_media_backend
         assert tool.console == mock_console
         assert tool.name == "test_tool"
@@ -81,7 +81,7 @@ class TestToolBase:
 
     def test_tool_base_custom_schema(self):
         """Test custom schema generation in subclass."""
-        from app.backends.tools.ToolBase import ToolBase
+        from app.agent.tools.ToolBase import ToolBase
 
         class CustomTool(ToolBase):
             name = "custom_tool"
@@ -134,7 +134,7 @@ class TestToolResult:
 
     def test_tool_result_text_only(self):
         """Test ToolResult with text content."""
-        from app.backends.tools.ToolBase import ToolResult
+        from app.agent.tools.ToolBase import ToolResult
 
         result = ToolResult(text="Test result")
 
@@ -144,7 +144,7 @@ class TestToolResult:
 
     def test_tool_result_with_images(self):
         """Test ToolResult with image paths."""
-        from app.backends.tools.ToolBase import ToolResult
+        from app.agent.tools.ToolBase import ToolResult
 
         images = ["/path/to/image1.png", "/path/to/image2.png"]
         result = ToolResult(text="Result with images", images=images)
@@ -156,7 +156,7 @@ class TestToolResult:
 
     def test_tool_result_empty(self):
         """Test empty ToolResult."""
-        from app.backends.tools.ToolBase import ToolResult
+        from app.agent.tools.ToolBase import ToolResult
 
         result = ToolResult()
 
@@ -168,12 +168,12 @@ class TestToolResult:
 class TestToolDiscovery:
     """Tests for tool discovery mechanism."""
 
-    @patch("app.backends.tools.Path")
-    @patch("app.backends.tools.importlib.import_module")
+    @patch("app.agent.tools.Path")
+    @patch("app.agent.tools.importlib.import_module")
     def test_discover_tools_finds_class_based_tools(self, mock_import, mock_path_class):
         """Test discovery of class-based tools."""
-        from app.backends.tools.ToolBase import ToolBase
-        from app.backends.tools import _tools
+        from app.agent.tools.ToolBase import ToolBase
+        from app.agent.tools import _tools
 
         # Create a mock tool
         class MockTool(ToolBase):
@@ -203,7 +203,7 @@ class TestToolDiscovery:
         # Clear and rediscover tools
         _tools.clear()
 
-        from app.backends.tools import discover_tools
+        from app.agent.tools import discover_tools
 
         discover_tools()
 
@@ -212,8 +212,8 @@ class TestToolDiscovery:
 
     def test_get_tool(self, clean_tool_registry):
         """Test retrieving a tool by name."""
-        from app.backends.tools import get_tool
-        from app.backends.tools.ToolBase import ToolBase
+        from app.agent.tools import get_tool
+        from app.agent.tools.ToolBase import ToolBase
 
         class TestGetTool(ToolBase):
             name = "test_get_tool"
@@ -231,7 +231,7 @@ class TestToolDiscovery:
 
     def test_get_tool_nonexistent(self, clean_tool_registry):
         """Test retrieving a nonexistent tool returns None."""
-        from app.backends.tools import get_tool
+        from app.agent.tools import get_tool
 
         tool = get_tool("nonexistent_tool")
 
@@ -239,8 +239,8 @@ class TestToolDiscovery:
 
     def test_list_tools(self, clean_tool_registry):
         """Test listing all tools."""
-        from app.backends.tools import list_tools
-        from app.backends.tools.ToolBase import ToolBase
+        from app.agent.tools import list_tools
+        from app.agent.tools.ToolBase import ToolBase
 
         class Tool1(ToolBase):
             name = "tool1"
@@ -267,8 +267,8 @@ class TestToolDiscovery:
 
     def test_get_all_tools(self, clean_tool_registry):
         """Test getting all tools."""
-        from app.backends.tools import get_all_tools
-        from app.backends.tools.ToolBase import ToolBase
+        from app.agent.tools import get_all_tools
+        from app.agent.tools.ToolBase import ToolBase
 
         class Tool1(ToolBase):
             name = "tool1"
@@ -291,7 +291,7 @@ class TestDecoratedTool:
 
     def test_decorated_tool_creation(self):
         """Test creating a tool using @tool decorator."""
-        from app.backends.tools.ToolBase import tool
+        from app.agent.tools.ToolBase import tool
 
         @tool(description="A test decorated tool")
         def my_tool(query: str) -> str:
@@ -305,7 +305,7 @@ class TestDecoratedTool:
 
     def test_decorated_tool_name(self):
         """Test decorated tool has correct name."""
-        from app.backends.tools.ToolBase import tool
+        from app.agent.tools.ToolBase import tool
 
         @tool(description="Test")
         def my_decorated_tool(query: str) -> str:
@@ -314,9 +314,9 @@ class TestDecoratedTool:
 
         assert my_decorated_tool._tool_name == "my_decorated_tool"
 
-    def test_decorated_tool_instantiation(self, mock_backend, mock_console):
+    def test_decorated_tool_instantiation(self, mock_agent, mock_console):
         """Test that decorated tools can be instantiated."""
-        from app.backends.tools.ToolBase import tool, DecoratedTool
+        from app.agent.tools.ToolBase import tool, DecoratedTool
 
         @tool(description="Custom description")
         def my_tool(query: str) -> str:
@@ -324,7 +324,7 @@ class TestDecoratedTool:
             return f"Processed: {query}"
 
         # Create an instance by calling the factory function
-        tool_instance = my_tool(backend=mock_backend, console=mock_console)
+        tool_instance = my_tool(agent=mock_agent, console=mock_console)
 
         # Should return a DecoratedTool instance
         assert isinstance(tool_instance, DecoratedTool)
@@ -335,57 +335,44 @@ class TestDecoratedTool:
 class TestToolManagerInitialization:
     """Tests for ToolManager initialization and setup."""
 
-    def test_tool_manager_init(self, mock_backend, mock_console, test_config):
+    def test_tool_manager_init(self, mock_agent, mock_console, test_config):
         """Test ToolManager initialization."""
-        from app.backends.tools_manager import ToolManager
+        from app.agent.tool_manager import ToolManager
 
-        manager = ToolManager(mock_backend, mock_console, test_config)
+        manager = ToolManager(mock_agent, mock_console)
 
-        assert manager.backend == mock_backend
+        assert manager.agent == mock_agent
         assert manager.console == mock_console
-        assert manager.config == test_config
-        assert manager.available_tools == {}
-        assert manager.tools_enabled is True
-
-    def test_tool_manager_disabled(self, mock_backend, mock_console, test_config):
-        """Test ToolManager with tools disabled."""
-        from app.backends.tools_manager import ToolManager
-
-        manager = ToolManager(mock_backend, mock_console, test_config)
-        manager.initialize(tools_enabled=False)
-
-        assert manager.tools_enabled is False
         assert manager.available_tools == {}
 
-    def test_tool_manager_update_media_backend(
-        self, mock_backend, mock_media_backend, mock_console, test_config, mock_tool
+    def test_tool_manager_passes_media_backend(
+        self, mock_agent, mock_media_backend, mock_console, mock_tool, monkeypatch
     ):
-        """Test updating media backend in ToolManager."""
-        from app.backends.tools_manager import ToolManager
+        """Tools receive the media backend when they are created."""
+        from app.agent import tool_manager
 
-        manager = ToolManager(mock_backend, mock_console, test_config)
+        monkeypatch.setattr(
+            tool_manager, "get_all_tools", lambda: {"test_tool": mock_tool}
+        )
+        manager = tool_manager.ToolManager(
+            mock_agent, mock_console, mock_media_backend
+        )
+        manager.initialize()
 
-        # Register a tool first
-        tool_instance = mock_tool(backend=mock_backend, console=mock_console)
-        manager.available_tools["test_tool"] = tool_instance
-
-        # Update media backend
-        manager.update_media_backend(mock_media_backend)
-
-        assert manager.media_backend == mock_media_backend
-        # Tool should also have updated media backend
-        assert tool_instance.media_backend == mock_media_backend
+        tool = manager.available_tools["test_tool"]
+        assert tool.media_backend is mock_media_backend
+        assert tool.agent is mock_agent
 
     def test_tool_manager_get_schemas(
-        self, mock_backend, mock_console, test_config, mock_tool
+        self, mock_agent, mock_console, test_config, mock_tool
     ):
         """Test getting schemas from ToolManager."""
-        from app.backends.tools_manager import ToolManager
+        from app.agent.tool_manager import ToolManager
 
-        manager = ToolManager(mock_backend, mock_console, test_config)
+        manager = ToolManager(mock_agent, mock_console)
 
         # Add a tool
-        tool_instance = mock_tool(backend=mock_backend, console=mock_console)
+        tool_instance = mock_tool(agent=mock_agent, console=mock_console)
         manager.available_tools["test_tool"] = tool_instance
 
         schemas = manager.get_tool_schemas()

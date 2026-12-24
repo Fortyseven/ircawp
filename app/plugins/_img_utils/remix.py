@@ -1,4 +1,4 @@
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .single import (
     doSingleImage,
@@ -12,11 +12,11 @@ from .single import (
 def subcommand_remix(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
     config: dict = None,
 ) -> tuple[str, str, bool]:
-    backend.console.log("[cyan on black] executing --remix subcommand")
+    agent.console.log("[cyan on black] executing --remix subcommand")
     SPROMPT = """
 Your task is to transcribe the input image into an exhaustive textual representation. You are not writing for humans; you are writing as a human-to-machine translation layer. Describe every visible element in the scene with forensic precision: describe textures by comparing them to real materials (e.g., 'the surface has the matte, slightly pebbled texture of vulcanized rubber'), define colors using specific shades rather than generic terms ('cerulean' instead of 'blue'), and map the geometry of the room/space as if creating a 3D scene description.
 """.strip()
@@ -41,7 +41,7 @@ Your task is to transcribe the input image into an exhaustive textual representa
                 False,
                 {},
             )
-        backend.console.log(
+        agent.console.log(
             "[cyan on black] using last refined prompt/media for --remix --again"
         )
 
@@ -54,11 +54,10 @@ Your task is to transcribe the input image into an exhaustive textual representa
             {},
         )
 
-    response, _ = backend.runInference(
+    response = agent.complete(
         system_prompt=SPROMPT,
         prompt=prompt,
         media=media,
-        use_tools=False,
         temperature=0.8,
     )
 
@@ -69,7 +68,7 @@ Your task is to transcribe the input image into an exhaustive textual representa
     return doSingleImage(
         response,
         [],
-        backend,
+        agent,
         media_backend,
         config={"aspect": source_aspect},
     )

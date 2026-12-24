@@ -2,7 +2,7 @@
 Bot plugin that allows the user to ask a raw prompt of the LLM without a system preamble.
 """
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.types import InfResponse
 from .__PluginBase import PluginBase
@@ -11,12 +11,11 @@ from .__PluginBase import PluginBase
 def raw(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> InfResponse:
-    # return prompt.strip(), ""
-    response = backend.runInference(system_prompt="", prompt=prompt.strip())
-    return response, (), False, {}
+    response = agent.complete(system_prompt="", prompt=prompt.strip())
+    return response, "", True, {}
 
 
 plugin = PluginBase(

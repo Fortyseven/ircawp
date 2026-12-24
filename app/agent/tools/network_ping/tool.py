@@ -3,6 +3,7 @@ Ping
 """
 
 from ..ToolBase import tool
+from app.lib.safe_exec import run_command, validate_host
 
 
 # Simple decorator usage - description from docstring
@@ -25,10 +26,6 @@ def network_ping(domain_or_ip: str) -> str:
         domain_or_ip: The domain name or IP address to ping (e.g., 'google.com', '8.8.8.8')
     """
     try:
-        # let's do this from an exec
-        import os
-
-        result = os.popen(f"ping -c 2 {domain_or_ip}").read()
-        return result
+        return run_command(["ping", "-c", "2", validate_host(domain_or_ip)])
     except Exception as e:
-        return f"Error performing WHOIS lookup. -- {e}"
+        return f"Error performing ping. -- {e}"

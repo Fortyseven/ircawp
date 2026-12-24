@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 
 from .single import getRedoPrompt, doRedoImage
@@ -9,7 +9,7 @@ from .single import getRedoPrompt, doRedoImage
 def submodule_redo(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend,
     config: dict,
 ) -> tuple[str, str, bool, dict]:
@@ -64,6 +64,6 @@ def submodule_redo(
     # prompt = getRedoPrompt()
     # media = getRedoMedia()
     # config = last_redo_config.copy()  # Copy to avoid mutation
-    backend.console.log("[cyan on black] loaded redo state from memory")
+    agent.console.log("[cyan on black] loaded redo state from memory")
 
-    return doRedoImage(backend, media_backend)
+    return doRedoImage(agent, media_backend)

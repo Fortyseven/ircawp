@@ -58,9 +58,8 @@ The tests use the following markers:
 Common fixtures provided by `conftest.py`:
 
 - **`mock_console`** - A mock Rich console for testing logging
-- **`mock_backend`** - A mock LLM backend instance
+- **`mock_agent`** - A mock agent instance
 - **`mock_media_backend`** - A mock media generation backend
-- **`mock_llm_backend`** - A fully configured mock LLM backend
 - **`test_config`** - Test configuration dictionary
 - **`sample_plugin_module`** - A valid mock plugin module
 - **`invalid_plugin_module`** - An invalid mock plugin module
@@ -155,7 +154,7 @@ class TestNewFeature:
         # Assert
         assert True
 
-    def test_error_handling(self, mock_backend):
+    def test_error_handling(self, mock_agent):
         """Test error handling."""
         # Test implementation
         pass

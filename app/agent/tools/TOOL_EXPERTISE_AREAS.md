@@ -295,7 +295,7 @@ Tool Expertise Matrix:
 ### Check Tool Expertise Programmatically
 
 ```python
-from app.backends.tools_manager import ToolManager
+from app.agent.tool_manager import ToolManager
 
 # Get expertise areas for a tool
 tool = tool_manager.available_tools['calculator']

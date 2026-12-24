@@ -1,4 +1,4 @@
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.llm_helpers import refinePrompt
 from PIL import Image
@@ -27,7 +27,7 @@ def _layout_for_count(
     return base_w * n, base_h, [(base_w * i, 0) for i in range(n)]
 
 
-def _compose_grid(image_paths: list[str], backend) -> str:
+def _compose_grid(image_paths: list[str], agent) -> str:
     """Stitch batch images into one composite saved next to the first image.
 
     All images are resized to the smallest one's dimensions (by area), then
@@ -56,21 +56,21 @@ def _compose_grid(image_paths: list[str], backend) -> str:
         canvas.save(str(grid_path), format="JPEG", quality=92)
         return str(grid_path)
     except Exception as e:
-        backend.console.log(f"[pink on red] grid compose failed: {e}")
+        agent.console.log(f"[pink on red] grid compose failed: {e}")
         return ""
 
 
 def doBatchImages(
     prompt,
     media,
-    backend,
+    agent,
     media_backend,
     config,
     skip_refinement: bool = False,
 ):
     # Guard: no image generation backend configured (mirrors doSingleImage).
     if media_backend is None:
-        backend.console.log(
+        agent.console.log(
             "[red] /img --batch requested but no image generation backend is configured (None)"
         )
         return (
@@ -80,7 +80,7 @@ def doBatchImages(
             {},
         )
     else:
-        backend.console.log(
+        agent.console.log(
             f"[green] /img --batch using image generation backend: {media_backend.backend_id}"
         )
 
@@ -90,18 +90,18 @@ def doBatchImages(
     for i in range(config["batch"]):
         # Refine prompt independently for each image in the batch
         if not skip_refinement:
-            refined_prompt = refinePrompt(prompt, backend, media, is_edit=is_edit)
+            refined_prompt = refinePrompt(prompt, agent, media, is_edit=is_edit)
             batch_prompt = refined_prompt.strip()
             if (
                 "i'm sorry" in batch_prompt.lower()
                 or "i cannot" in batch_prompt.lower()
             ):
-                backend.console.log(
+                agent.console.log(
                     f"[pink on red] batch image {i + 1}: refinement refused, using original"
                 )
                 batch_prompt = prompt.strip()
             else:
-                backend.console.log(
+                agent.console.log(
                     f"[black on green] batch image {i + 1} refined prompt: '{batch_prompt}'"
                 )
         else:
@@ -113,12 +113,12 @@ def doBatchImages(
             config=config,
             batch_id=i,
             media=media,
-            backend=backend,
+            agent=agent,
         )
         image_paths.append(image_path)
 
     # combine them into one image grid; fall back to the first image
-    grid_path = _compose_grid(image_paths, backend)
+    grid_path = _compose_grid(image_paths, agent)
     if grid_path:
         return "", grid_path, False, {}
 

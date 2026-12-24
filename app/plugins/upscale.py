@@ -9,7 +9,7 @@ from typing import Any
 
 from PIL import Image
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.args import (
     parse_arguments as generic_parse_arguments,
@@ -114,7 +114,7 @@ def _resolve_creativity(raw: Any) -> int:
 
 
 def _resolve_input_image(
-    config: dict, media: list, backend: Ircawp_Backend
+    config: dict, media: list, agent: Agent
 ) -> tuple[str | None, str | None]:
     """Pick the single image to upscale.
 
@@ -126,7 +126,7 @@ def _resolve_input_image(
         previous = getLastGeneratedMedia()
         if not previous:
             return None, "No previously generated image to upscale. Run `/img` first."
-        backend.console.log(
+        agent.console.log(
             "[cyan on black] /upscale --last: using last generated image"
         )
         return previous[0], None
@@ -171,12 +171,12 @@ def _input_resolution_error(image_path: str) -> str | None:
 def upscale(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool, dict]:
     """Upscale an attached image and return the result as outgoing media."""
     if media_backend is None:
-        backend.console.log(
+        agent.console.log(
             "[red] /upscale requested but no media server is configured"
         )
         return (
@@ -187,7 +187,7 @@ def upscale(
         )
 
     if has_invalid_argument(prompt, ARG_SPECS):
-        backend.console.log(
+        agent.console.log(
             "[yellow on black] Detected command-line style arguments in prompt"
         )
         return help_arguments(ARG_SPECS), "", False, {}
@@ -205,19 +205,19 @@ def upscale(
     except ValueError as e:
         return str(e), "", False, {}
 
-    image_path, error = _resolve_input_image(config, media, backend)
+    image_path, error = _resolve_input_image(config, media, agent)
     if error:
         return error, "", False, {}
 
     resolution_error = _input_resolution_error(image_path)
     if resolution_error:
-        backend.console.log(f"[yellow on black] {resolution_error}")
+        agent.console.log(f"[yellow on black] {resolution_error}")
         return resolution_error, "", False, {}
 
     if prompt:
-        backend.console.log("[yellow on black] /upscale takes no prompt; ignoring text")
+        agent.console.log("[yellow on black] /upscale takes no prompt; ignoring text")
 
-    backend.console.log(
+    agent.console.log(
         f"[green] /upscale {scale}x, creativity {creativity} "
         f"via {media_backend.backend_id} / {UPSCALE_BACKEND_ID}"
     )

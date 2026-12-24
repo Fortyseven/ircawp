@@ -1,4 +1,4 @@
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 
 SYSTEM_PROMPT_MEDIA = """You are an expert image analysis assistant. Your task is to provide a comprehensive, detailed description of the provided image.
 
@@ -344,7 +344,7 @@ def isRejected(refined_prompt: str) -> bool:
 
 def refinePrompt(
     user_prompt: str,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media=None,
     override_system_prompt: str | None = None,
     is_edit: bool = False,
@@ -355,16 +355,15 @@ def refinePrompt(
 
     if is_edit:
         if not media:
-            backend.console.log(
+            agent.console.log(
                 "[red]Error: refinePrompt called with is_edit=True but no media provided."
             )
             return user_prompt
 
-        backend.console.log("[blue]Refining edit prompt based on provided image.")
-        refined_prompt, _ = backend.runInference(
+        agent.console.log("[blue]Refining edit prompt based on provided image.")
+        refined_prompt = agent.complete(
             prompt=user_prompt,
             system_prompt=override_system_prompt or SYSTEM_PROMPT_EDIT_MEDIA,
-            use_tools=False,
             media=media,
             temperature=1.0,
         )
@@ -372,23 +371,21 @@ def refinePrompt(
 
     if media:
         sprompt = override_system_prompt or SYSTEM_PROMPT_MEDIA
-        refined_prompt, _ = backend.runInference(
+        refined_prompt = agent.complete(
             prompt="",
             system_prompt=sprompt,
-            use_tools=False,
             media=media,
             temperature=0.8,
         )
 
         if user_prompt:
             sprompt = SYSTEM_PROMPT_2ND_PASS_MEDIA.format(refined_prompt).strip()
-            backend.console.log(
+            agent.console.log(
                 f"[blue]Refining image description based on user prompt: {sprompt}"
             )
-            refined_prompt, _ = backend.runInference(
+            refined_prompt = agent.complete(
                 prompt=user_prompt,
                 system_prompt=sprompt,
-                use_tools=False,
                 media=media,
                 temperature=0.8,
             )
@@ -396,23 +393,22 @@ def refinePrompt(
     else:
         sprompt = override_system_prompt or SYSTEM_PROMPT
 
-        refined_prompt, _ = backend.runInference(
+        refined_prompt = agent.complete(
             prompt=user_prompt,
             system_prompt=sprompt,
-            use_tools=False,
             media=media,
             temperature=1.1,
             # format=ImageGenPromptResponse,
         )
 
         if isRejected(refined_prompt):
-            backend.console.log(
+            agent.console.log(
                 f"[red]Refined prompt indicates inability to generate image; defaulting to unrefined: {refined_prompt}"
             )
             return user_prompt
 
     # response = ImageGenPromptResponse.model_validate_json(refined_prompt)
-    backend.console.log(
+    agent.console.log(
         f"[green]Refined image generation prompt created: {refined_prompt}"
     )
     return refined_prompt

@@ -3,7 +3,7 @@ Provides a language translation to English.
 """
 
 from app.media_backends.MediaBackend import MediaBackend
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from .__PluginBase import PluginBase
 
 
@@ -25,18 +25,18 @@ DISABLE_IMAGEGEN = True
 def geolocate(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
-    backend.console.log(f"Geolocate plugin invoked with prompt: {media}")
+    agent.console.log(f"Geolocate plugin invoked with prompt: {media}")
     if not media or len(media) == 0:
         return "No image provided for geolocation.", "", DISABLE_IMAGEGEN
 
-    inf_response = backend.runInference(
+    inf_response = agent.complete(
         system_prompt=SYSTEM_PROMPT, prompt=prompt.strip(), media=media, temperature=0.2
     )
 
-    inf_response = backend.runInference(
+    inf_response = agent.complete(
         system_prompt="Provide a condensed summary of this LLM analysis. Provide just the conclusion and basic reasoning.",
         prompt=inf_response,
     )

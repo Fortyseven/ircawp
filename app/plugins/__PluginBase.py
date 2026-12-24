@@ -1,6 +1,6 @@
 import inspect
 from typing import Optional
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 
 
@@ -18,7 +18,7 @@ class PluginBase:
         prompt_required: bool = True,
         media_required: bool = False,
         use_imagegen: bool = False,
-        backend: Ircawp_Backend | None = None,
+        agent: Agent | None = None,
         media_backend: MediaBackend | None = None,
         init=None,
         main=None,
@@ -34,12 +34,12 @@ class PluginBase:
         self.use_imagegen = use_imagegen
         self.prompt_required = prompt_required
         self.media_required = media_required
-        self.backend: Ircawp_Backend = backend
+        self.agent: Agent = agent
         self.media_backend: MediaBackend = media_backend
         self.setMain(main)
 
         if init:
-            init(self.backend)
+            init(self.agent)
 
     def setMain(self, main):
         self.main = main
@@ -48,11 +48,11 @@ class PluginBase:
         self,
         query: str,
         media: list,
-        backend: Ircawp_Backend,
+        agent: Agent,
         media_backend: MediaBackend | None = None,
         user_id: str = "",
     ) -> tuple[str, str | dict, bool, dict]:
-        backend.console.log("[black on green]= PluginBase execute: ", query, media)
+        agent.console.log("[black on green]= PluginBase execute: ", query, media)
         if self.media_required and not media:
             return "Media required for this plugin.", "", True, {}
 
@@ -62,7 +62,7 @@ class PluginBase:
             media_return = ""
 
             response, outgoing_media, skip_imagegen, meta = self._call_main(
-                query, media, backend, media_backend, user_id
+                query, media, agent, media_backend, user_id
             )
 
             if outgoing_media and isinstance(outgoing_media, str):
@@ -76,14 +76,14 @@ class PluginBase:
         self,
         query: str,
         media: list,
-        backend: Ircawp_Backend,
+        agent: Agent,
         media_backend: MediaBackend | None,
         user_id: str,
     ):
         """
         Call the plugin's main, passing user_id only if it accepts it.
 
-        Existing plugins use the 4-arg signature (query, media, backend,
+        Existing plugins use the 4-arg signature (query, media, agent,
         media_backend); plugins that need per-user data opt in by adding a
         user_id parameter (or **kwargs).
         """
@@ -93,5 +93,5 @@ class PluginBase:
         )
 
         if accepts_user_id:
-            return self.main(query, media, backend, media_backend, user_id=user_id)
-        return self.main(query, media, backend, media_backend)
+            return self.main(query, media, agent, media_backend, user_id=user_id)
+        return self.main(query, media, agent, media_backend)

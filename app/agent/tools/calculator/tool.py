@@ -6,6 +6,7 @@ Demonstrates LangChain-style tool definition using the @tool decorator.
 
 from ..ToolBase import tool
 from pydantic import BaseModel, Field
+from app.lib.safe_exec import safe_math
 
 
 # Simple decorator usage - description from docstring
@@ -18,8 +19,7 @@ def calculator(expression: str) -> str:
         expression: A mathematical expression to evaluate (e.g., "2 + 2", "10 * 5")
     """
     try:
-        # Note: eval() is used here for simplicity. In production, use a safer alternative
-        result = eval(expression, {"__builtins__": {}}, {})
+        result = safe_math(expression)
         return f"Result: {result}"
     except Exception as e:
         return f"Error evaluating expression: {str(e)}"
@@ -42,7 +42,7 @@ class CalculatorInput(BaseModel):
 def advanced_calc(expression: str, precision: int = 2) -> str:
     """Advanced calculator with precision control."""
     try:
-        result = eval(expression, {"__builtins__": {}}, {})
+        result = safe_math(expression)
         if isinstance(result, float):
             result = round(result, precision)
         return f"Result: {result}"

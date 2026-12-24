@@ -3,7 +3,7 @@ Bot plugin that allows the user to pass a raw prompt to the system imagegen back
 """
 
 from typing import Dict, Any
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.args import (
     parse_arguments as generic_parse_arguments,
@@ -80,7 +80,7 @@ def _parse_arguments(prompt: str) -> tuple[str, Dict[str, Any], str | None]:
 def img(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     from ._img_utils.single import (
@@ -101,7 +101,7 @@ def img(
         )
 
     if has_invalid_argument(prompt, ARG_SPECS):
-        backend.console.log(
+        agent.console.log(
             "[yellow on black] Detected command-line style arguments in prompt"
         )
         return help_arguments(ARG_SPECS), "", False, {}
@@ -122,10 +122,10 @@ def img(
 
     # Handle --redo FIRST: validate and restore previous generation state
     if config.get("remix", False):
-        return subcommand_remix(prompt, media, backend, media_backend, config)
+        return subcommand_remix(prompt, media, agent, media_backend, config)
 
     if config.get("redo", False):
-        return submodule_redo(prompt, media, backend, media_backend, config)
+        return submodule_redo(prompt, media, agent, media_backend, config)
 
     if config.get("again", False):
         if getLastRefinedPrompt() is None:
@@ -138,13 +138,13 @@ def img(
         # Use the last refined prompt with the most recent media
         prompt = getLastRefinedPrompt()
         media = getLastGeneratedMedia()
-        backend.console.log("[cyan on black] reusing last refined prompt for --again")
+        agent.console.log("[cyan on black] reusing last refined prompt for --again")
 
     if config.get("help", False):
         return help_arguments(ARG_SPECS), "", False, {}
 
     if config.get("wordle", False):
-        return subcommand_wordle(prompt, media, backend, media_backend)
+        return subcommand_wordle(prompt, media, agent, media_backend)
 
     # remaster is passed as a config flag to the media
     # backend, which can choose to use it or not
@@ -155,12 +155,12 @@ def img(
     #         # # If no prompt, just restore the previous image without generating
     #         # if not prompt or prompt.strip() == "":
     #         #     shutil.copy(UNDO_IMAGE_PATH, LAST_GENERATED_IMAGE_PATH)
-    #         #     backend.console.log("[cyan on black] restored previous image (undo)")
+    #         #     agent.console.log("[cyan on black] restored previous image (undo)")
     #         #     return "", UNDO_IMAGE_PATH, False, {}
 
     #         # Otherwise use previous image as input for new generation
     #         media = getUndoMedia()
-    #         backend.console.log("[cyan on black] using previous image for undo")
+    #         agent.console.log("[cyan on black] using previous image for undo")
 
     if config.get("andthen", False):
         # check if we have a saved copy of the prior media run, use that as
@@ -175,12 +175,12 @@ def img(
                 {},
             )
         media = getLastGeneratedMedia()
-        backend.console.log(
+        agent.console.log(
             "[cyan on black] chaining from last generation for --andthen"
         )
 
     # this handles 'batch', too
-    return doSingleImage(prompt, media, backend, media_backend, config)
+    return doSingleImage(prompt, media, agent, media_backend, config)
 
 
 plugin = PluginBase(

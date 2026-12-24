@@ -2,7 +2,7 @@
 Basic News Summary
 """
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.network import fetchHtml
 from app.lib.args import parse_arguments, help_arguments
@@ -65,7 +65,7 @@ ARG_SPECS = {
 def news(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     prompt, config, parse_error = parse_arguments(prompt, ARG_SPECS)
@@ -151,10 +151,9 @@ def news(
 
     if config.get("summary"):
         headline_text = "\n".join(f"- {title}" for title, url in headlines)
-        summary, _ = backend.runInference(
+        summary = agent.complete(
             system_prompt=SYSTEM_PROMPT_SUMMARY,
             prompt=headline_text,
-            use_tools=False,
             temperature=0.2,
         )
         return summary, "", True, {}
@@ -177,10 +176,9 @@ def news(
             system_prompt = SYSTEM_PROMPT_JESUS
 
         headline_text = "\n".join(f"- {title}" for title, url in headlines)
-        rant, _ = backend.runInference(
+        rant = agent.complete(
             system_prompt=system_prompt,
             prompt=headline_text,
-            use_tools=False,
             temperature=1.0,
         )
         return rant, "", True, {}

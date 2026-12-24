@@ -3,6 +3,7 @@ Whois
 """
 
 from ..ToolBase import tool
+from app.lib.safe_exec import run_command, validate_host
 
 
 # Simple decorator usage - description from docstring
@@ -25,10 +26,6 @@ def network_whois(domain: str) -> str:
         domain: The domain name to look up (e.g., 'example.com', 'google.com')
     """
     try:
-        # let's do this from an exec
-        import os
-
-        result = os.popen(f"whois {domain}").read()
-        return result
+        return run_command(["whois", validate_host(domain)])
     except Exception as e:
         return f"Error performing WHOIS lookup. -- {e}"

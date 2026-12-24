@@ -78,7 +78,7 @@ def _normalizeWeatherType(weather: str) -> str:
     return weather
 
 
-def process_weather_json(json_text: str) -> tuple[str, str]:
+def process_weather_json(json_text: str) -> str:
     """
     https://wttr.in/:help
     """
@@ -87,7 +87,7 @@ def process_weather_json(json_text: str) -> tuple[str, str]:
         weather_data = json.loads(json_text)
 
         if not weather_data["current_condition"]:
-            return "Error: no current condition data.", ""
+            return "Error: no current condition data."
 
         current = weather_data["current_condition"][0]
         feels_like_f = current["FeelsLikeF"]
@@ -107,7 +107,11 @@ def process_weather_json(json_text: str) -> tuple[str, str]:
         wind_kph = current["windspeedKmph"]
         wind_dir = current["winddir16Point"]
 
-        observed = current["localObsDateTime"]
+        # wttr.in doesn't always include the local time
+        observed = current.get("localObsDateTime")
+        observed = (
+            f"{observed}, local" if observed else f"{current['observation_time']} UTC"
+        )
 
         if (
             not weather_data.get("nearest_area", None)
@@ -131,11 +135,11 @@ def process_weather_json(json_text: str) -> tuple[str, str]:
         #     observed,
         # )
 
-        return f"Weather for {where}: {desc} at 🌡 {temps}, winds 🌬 {wind_dir} at {wind_mph}mph ({wind_kph}kph), 💦 humidity at {humidity}%. (⏰ As of {observed}, local.)"
+        return f"Weather for {where}: {desc} at 🌡 {temps}, winds 🌬 {wind_dir} at {wind_mph}mph ({wind_kph}kph), 💦 humidity at {humidity}%. (⏰ As of {observed}.)"
     # imagegen_prompt,
 
     except json.decoder.JSONDecodeError:
-        return "Error: could not decode JSON.", "", True, {}
+        return "Error: could not decode JSON."
 
 
 @tool(
@@ -147,8 +151,7 @@ def get_weather(location: str) -> str:
         url_query = f"https://wttr.in/{quote_plus(location)}?format=j1"
         # response = requests.get(url_query, timeout=12, allow_redirects=True)
         content = fetchHtml(url_query, bypass_cache=True)
-        print("content: ", content)
-        return process_weather_json(content), "", False
+        return process_weather_json(content)
 
     except Exception as e:
-        return "WTTR PROBLEMS: " + str(e), "", True, {}
+        return "WTTR PROBLEMS: " + str(e)

@@ -22,7 +22,7 @@ class CreateImageInput(BaseModel):
 )
 def create_image(
     prompt: str,
-    backend=None,
+    agent=None,
     media_backend=None,
     console=None,
 ) -> ToolResult:
@@ -32,7 +32,7 @@ def create_image(
     # Args:
     #     prompt: Detailed description of the image to create
     #     style: Style or aesthetic for the image
-    #     backend: Injected LLM backend for refining the prompt
+    #     agent: Injected Agent for refining the prompt
     #     media_backend: Injected media generation backend
     #     console: Injected console for logging
 
@@ -54,10 +54,9 @@ def create_image(
         # Similar to generateImageSummary() in ircawp.py
         refinement_request = f"Create a vivid, detailed image generation prompt based on this description:\n\n{prompt}\n\nProvide only the refined prompt, nothing else."
 
-        refined_prompt, _ = backend.runInference(
+        refined_prompt = agent.complete(
             prompt=refinement_request,
             system_prompt="You are an expert at creating vivid image descriptions for AI image generation. Create detailed, visual prompts that capture mood, lighting, composition, and style.",
-            use_tools=False,  # Prevent recursive tool calls
         )
 
         # Clean up the refined prompt

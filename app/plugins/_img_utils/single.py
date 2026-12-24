@@ -3,7 +3,7 @@ import glob
 from pathlib import Path
 from PIL import Image
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 
 from .paths import LAST_GENERATED_IMAGE_PATH, REDO_MEDIA_PATH_PREFIX
@@ -147,7 +147,7 @@ def getMediaAspectRatio(media_path: str) -> float:
 
 
 def doRedoImage(
-    backend: Ircawp_Backend, media_backend: MediaBackend
+    agent: Agent, media_backend: MediaBackend
 ) -> tuple[str, str, bool, dict]:
     prompt = getRedoPrompt()
     media = getRedoMedia()
@@ -159,10 +159,10 @@ def doRedoImage(
         prompt = prompt[1:]
     config["skip_refinement"] = True
 
-    return doSingleImage(prompt, media, backend, media_backend, config)
+    return doSingleImage(prompt, media, agent, media_backend, config)
 
 
-def _handleAspect(config: dict, media: list, backend: Ircawp_Backend):
+def _handleAspect(config: dict, media: list, agent: Agent):
     ### ASPECT
     # Handle --aspect match: if aspect is "match" (or not specified),
     # automatically set aspect to the media's aspect ratio
@@ -175,11 +175,11 @@ def _handleAspect(config: dict, media: list, backend: Ircawp_Backend):
         if media_aspect is not None:
             config["aspect"] = media_aspect
             if aspect_value is None:
-                backend.console.log(
+                agent.console.log(
                     f"[cyan on black] defaulting to media aspect ratio: {media_aspect:.2f}"
                 )
             else:
-                backend.console.log(
+                agent.console.log(
                     f"[cyan on black] matched media aspect ratio: {media_aspect:.2f}"
                 )
 
@@ -187,7 +187,7 @@ def _handleAspect(config: dict, media: list, backend: Ircawp_Backend):
 def doSingleImage(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend,
     config: dict,
 ) -> tuple[str, str, bool, dict]:
@@ -198,7 +198,7 @@ def doSingleImage(
     # doBatchImages, so this is the choke point for a clear error instead of
     # "'NoneType' object has no attribute 'execute'".
     if media_backend is None:
-        backend.console.log(
+        agent.console.log(
             "[red] /img requested but no image generation backend is configured (None)"
         )
         return (
@@ -208,7 +208,7 @@ def doSingleImage(
             {},
         )
     else:
-        backend.console.log(
+        agent.console.log(
             f"[green] /img using image generation backend: {media_backend.backend_id}"
         )
 
@@ -218,14 +218,14 @@ def doSingleImage(
 
     skip_refinement = False
     if prompt.startswith("!"):
-        backend.console.log("[white on green] skipping prompt refinement")
+        agent.console.log("[white on green] skipping prompt refinement")
         skip_refinement = True
         prompt = prompt[1:]
 
     print("DEBUG: config", config, media)
 
     if media:
-        _handleAspect(config, media, backend)
+        _handleAspect(config, media, agent)
 
     print("DEBUG: config", config)
 
@@ -238,7 +238,7 @@ def doSingleImage(
 
         # Pass original prompt — refinement happens per-image inside the loop
         result = doBatchImages(
-            prompt, media, backend, media_backend, config, skip_refinement
+            prompt, media, agent, media_backend, config, skip_refinement
         )
         return result
 
@@ -248,19 +248,19 @@ def doSingleImage(
     # (media-server is strictly prompt-in → image-out, no LLM logic)
     is_edit = len(media) > 0
     if not skip_refinement:
-        refined_prompt = refinePrompt(prompt, backend, media, is_edit=is_edit)
+        refined_prompt = refinePrompt(prompt, agent, media, is_edit=is_edit)
         final_prompt_for_gen = refined_prompt.strip()
 
         if (
             "i'm sorry" in final_prompt_for_gen.lower()
             or "i cannot" in final_prompt_for_gen.lower()
         ):
-            backend.console.log(
+            agent.console.log(
                 "[pink on red] prompt refinement refused, using original"
             )
             final_prompt_for_gen = prompt.strip()
 
-        backend.console.log(
+        agent.console.log(
             f"[black on green] refined prompt: '{final_prompt_for_gen}'"
         )
     else:
@@ -268,7 +268,7 @@ def doSingleImage(
 
     # Call media-server with the refined prompt
     image_path, final_prompt = media_backend.execute(
-        prompt=final_prompt_for_gen, config=config, media=media, backend=backend
+        prompt=final_prompt_for_gen, config=config, media=media, agent=agent
     )
 
     setLastRefinedPrompt(final_prompt)  # for --again

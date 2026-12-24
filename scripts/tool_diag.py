@@ -7,16 +7,15 @@ outside of the agent runtime.
 
 Usage examples:
   python scripts/tool_diag.py list
-  python scripts/tool_diag.py describe create_image
+  python scripts/tool_diag.py describe get_weather
   python scripts/tool_diag.py invoke get_weather --arg location=Tokyo
   python scripts/tool_diag.py invoke advanced_calculator --arg expression="2+2*5" --arg precision=4
-  python scripts/tool_diag.py invoke create_image --arg prompt="sunset over mountains" --arg style=cinematic
 
 You can also pass JSON args:
-  python scripts/tool_diag.py invoke create_image --json '{"prompt":"cityscape","style":"cyberpunk"}'
+  python scripts/tool_diag.py invoke get_weather --json '{"location": "Tokyo"}'
 
 Flags:
-  --no-backend    Invoke tool without backend injection (skips LLM refinement)
+  --no-agent      Invoke tool without the agent (for tools that make LLM calls)
   --raw           Output only raw tool text result (no formatting)
   --config PATH   Use alternate config file (default: config.yml)
 """
@@ -27,6 +26,8 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+
+import yaml
 from rich.console import Console
 from rich.table import Table
 from rich import print
@@ -34,63 +35,31 @@ from rich import print
 # Project imports
 sys.path.append(str(Path(__file__).resolve().parent.parent))  # add repo root (../)
 
-from app.lib.config import config as global_config  # type: ignore
-from app.backends.openai import Openai
-from app.backends.Ircawp_Backend import Ircawp_Backend
-from app.backends.tools import get_all_tools
+from app.agent import Agent  # noqa: E402
+from app.agent.tools import get_all_tools  # noqa: E402
+from app.media_backends import MediaBackend  # noqa: E402
 
 console = Console()
 
 
-def load_config(path: str | None) -> dict:
-    if not path:
-        return global_config
-    p = Path(path)
-    if not p.is_file():
-        console.print(f"[red]Config file not found: {path}")
-        sys.exit(2)
+def load_config(path: str) -> dict:
     try:
-        import yaml
-
-        return yaml.safe_load(p.read_text())
-    except Exception as e:
+        return yaml.safe_load(Path(path).read_text())
+    except (OSError, yaml.YAMLError) as e:
         console.print(f"[red]Failed to read config: {e}")
         sys.exit(2)
 
 
-def instantiate_backend(cfg: dict, use_backend: bool) -> Ircawp_Backend | None:
-    if not use_backend:
-        return None
-    backend_id = cfg.get("backend", "openai")
-    if backend_id != "openai":
-        console.print(
-            "[yellow]Only 'openai' backend supported for refinement; using none"
+def create_agent(cfg: dict) -> Agent:
+    imagegen = cfg.get("imagegen") or {}
+    media_backend = None
+    if imagegen.get("backend"):
+        media_backend = MediaBackend(
+            server_url=imagegen.get("media_server_url", "http://localhost:8100"),
+            backend_id=imagegen["backend"],
+            edits_backend_id=imagegen.get("backend_edits"),
         )
-        return None
-    try:
-        backend = Openai(console=console, parent=None, config=cfg)
-        # If imagegen configured, attach it (mimic ircawp.py logic)
-        # Read from new nested structure
-        if "imagegen" in cfg and isinstance(cfg["imagegen"], dict):
-            imagegen_id = cfg["imagegen"].get("backend")
-        else:
-            imagegen_id = None
-
-        if imagegen_id:
-            try:
-                mod = __import__(
-                    f"app.media_backends.{imagegen_id}", fromlist=[imagegen_id]
-                )
-                imagegen_cls = getattr(mod, imagegen_id)
-                backend.update_media_backend(imagegen_cls(backend))  # type: ignore
-            except Exception as e:
-                console.print(
-                    f"[yellow]Failed to setup media backend '{imagegen_id}': {e}"
-                )
-        return backend
-    except Exception as e:
-        console.print(f"[red]Failed to instantiate backend: {e}")
-        return None
+    return Agent(console=console, config=cfg, media_backend=media_backend)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -112,15 +81,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     sp_inv.add_argument("--json", help="Raw JSON object of arguments", default=None)
     sp_inv.add_argument(
-        "--no-backend",
+        "--no-agent",
         action="store_true",
-        help="Do not inject backend (skip LLM refinement)",
+        help="Do not pass the agent to the tool",
     )
     sp_inv.add_argument(
         "--raw", action="store_true", help="Print only tool text output"
     )
 
-    p.add_argument("--config", help="Alternate config file path", default=None)
+    p.add_argument("--config", help="Config file path", default="config.yml")
 
     return p
 
@@ -158,8 +127,8 @@ def list_command():
     table.add_column("Parameters", style="magenta")
     for name, factory in tools.items():
         try:
-            # Create ephemeral instance (no backend/media)
-            inst = factory(backend=None, media_backend=None, console=console)
+            # Create ephemeral instance (no agent/media)
+            inst = factory(agent=None, media_backend=None, console=console)
             schema = inst.get_schema().get("function", {})
             params = schema.get("parameters", {}).get("properties", {})
             param_list = ", ".join(params.keys()) or "(none)"
@@ -177,7 +146,7 @@ def describe_command(name: str):
     if not factory:
         console.print(f"[red]Tool not found: {name}")
         sys.exit(1)
-    inst = factory(backend=None, media_backend=None, console=console)
+    inst = factory(agent=None, media_backend=None, console=console)
     schema = inst.get_schema().get("function", {})
     console.print(f"[bold cyan]{name}")
     console.print(f"Description: {getattr(inst, 'description', '(no description)')}")
@@ -186,7 +155,7 @@ def describe_command(name: str):
 
 
 def invoke_command(
-    name: str, kwargs: dict[str, Any], use_backend: bool, raw: bool, cfg: dict
+    name: str, kwargs: dict[str, Any], use_agent: bool, raw: bool, cfg: dict
 ):
     tools = get_all_tools()
     factory = tools.get(name)
@@ -194,11 +163,11 @@ def invoke_command(
         console.print(f"[red]Tool not found: {name}")
         sys.exit(1)
 
-    backend = instantiate_backend(cfg, use_backend)
+    agent = create_agent(cfg) if use_agent else None
 
-    # Instantiate tool with backend + media backend if available
-    media_backend = getattr(backend, "media_backend", None) if backend else None
-    inst = factory(backend=backend, media_backend=media_backend, console=console)
+    # Instantiate tool with agent + media backend if available
+    media_backend = agent.media_backend if agent else None
+    inst = factory(agent=agent, media_backend=media_backend, console=console)
 
     # Pydantic args schema validation (if decorator-based tool with schema)
     if hasattr(inst, "args_schema") and inst.args_schema is not None:
@@ -229,8 +198,6 @@ def invoke_command(
 def main():
     parser = build_arg_parser()
     args = parser.parse_args()
-    cfg = load_config(args.config)
-
     match args.command:
         case "list":
             list_command()
@@ -238,7 +205,8 @@ def main():
             describe_command(args.name)
         case "invoke":
             kwargs = parse_args_to_kwargs(args.arg, args.json)
-            invoke_command(args.name, kwargs, not args.no_backend, args.raw, cfg)
+            cfg = load_config(args.config)
+            invoke_command(args.name, kwargs, not args.no_agent, args.raw, cfg)
         case _:
             console.print(f"[red]Unknown command: {args.command}")
             sys.exit(1)

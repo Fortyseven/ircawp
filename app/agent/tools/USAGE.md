@@ -7,7 +7,7 @@ The tool system now mimics LangChain's decorator-based approach, supporting both
 ### Decorator-Based Tool (Recommended)
 
 ```python
-from app.backends.tools import tool
+from app.agent.tools import tool
 
 @tool
 def search_database(query: str, limit: int = 10) -> str:
@@ -24,7 +24,7 @@ def search_database(query: str, limit: int = 10) -> str:
 ### With Pydantic Schema
 
 ```python
-from app.backends.tools import tool
+from app.agent.tools import tool
 from pydantic import BaseModel, Field
 
 class WeatherInput(BaseModel):
@@ -46,7 +46,7 @@ def get_weather(location: str, units: str = "celsius", include_forecast: bool = 
 ### Class-Based Tool (Legacy)
 
 ```python
-from app.backends.tools import ToolBase, ToolResult
+from app.agent.tools import ToolBase, ToolResult
 
 class MyTool(ToolBase):
     name = "my_tool"
@@ -101,24 +101,21 @@ def search(query: str) -> str:
 
 ### Accessing Backend Services
 
-Tools can access the LLM backend and media backend:
+Tools can ask for the agent and media backend by parameter name:
 
 ```python
 @tool
-def summarize_with_ai(text: str, backend=None) -> str:
+def summarize_with_ai(text: str, agent=None) -> str:
     """Summarize text using the LLM."""
-    if backend:
-        return backend.runInference(
-            prompt=f"Summarize: {text}",
-            use_tools=False  # Prevent recursion
-        )
-    return "Backend not available"
+    if agent:
+        return agent.complete(f"Summarize: {text}")
+    return "Agent not available"
 ```
 
 ### Returning Images
 
 ```python
-from app.backends.tools import ToolResult
+from app.agent.tools import ToolResult
 
 @tool
 def generate_chart(data: str) -> ToolResult:
@@ -133,7 +130,7 @@ def generate_chart(data: str) -> ToolResult:
 ## Project Structure
 
 ```
-app/backends/tools/
+app/agent/tools/
 ├── __init__.py              # Auto-discovery and exports
 ├── ToolBase.py              # Base classes and @tool decorator
 ├── weather/                 # Class-based tool example
@@ -149,13 +146,13 @@ app/backends/tools/
 ### 1. Create Directory
 
 ```bash
-mkdir -p app/backends/tools/my_tool
+mkdir -p app/agent/tools/my_tool
 ```
 
 ### 2. Create `tool.py`
 
 ```python
-# app/backends/tools/my_tool/tool.py
+# app/agent/tools/my_tool/tool.py
 from ..ToolBase import tool
 from pydantic import BaseModel, Field
 
@@ -172,40 +169,13 @@ def my_tool(query: str, max_results: int = 10) -> str:
 ### 3. Create `__init__.py`
 
 ```python
-# app/backends/tools/my_tool/__init__.py
+# app/agent/tools/my_tool/__init__.py
 """My tool submodule."""
 ```
 
 ### 4. Done!
 
 Tools are automatically discovered on import. No registration needed!
-
-## Usage in Code
-
-### Enable/Disable Tools
-
-In `config.yaml`:
-
-```json
-openai:
-    tools_enabled: true
-```
-
-### Use Tools in Inference
-
-```python
-# With tools (default)
-response = backend.runInference(
-    prompt="What's 25 * 17?",
-    use_tools=True
-)
-
-# Without tools
-response = backend.runInference(
-    prompt="Just answer directly",
-    use_tools=False
-)
-```
 
 ## Comparison with LangChain
 
@@ -226,7 +196,6 @@ response = backend.runInference(
 3. **Use type hints** - They generate the input schema
 4. **Use Pydantic for complex inputs** - Better validation and documentation
 5. **Return ToolResult for images** - Supports multimodal responses
-6. **Set `use_tools=False`** when calling backend from within a tool to prevent recursion
 
 ## Examples
 

@@ -3,7 +3,7 @@ Pulls an HTML page and provides a summary
 """
 
 from app.lib.network import fetchHtml
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
 from app.lib.args import parse_arguments, help_arguments
@@ -65,7 +65,7 @@ ARG_SPECS = {
 def summarize(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     prompt, config, parse_error = parse_arguments(prompt, ARG_SPECS)
@@ -99,8 +99,8 @@ def summarize(
 
     text = fetchHtml(url, text_only=True, use_js=True)
 
-    summary, _ = backend.runInference(
-        system_prompt=sprompt, prompt=text, use_tools=False
+    summary = agent.complete(
+        system_prompt=sprompt, prompt=text
     )
 
     return summary, "", True, {

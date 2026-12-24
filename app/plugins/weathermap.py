@@ -14,7 +14,7 @@ import requests
 
 from app.lib.prefs import resolve_location, no_location_message
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
 from .weather import _geocodeLocation
@@ -183,22 +183,22 @@ def _parse_query(query: str) -> tuple[str, str, int]:
 def doWeatherMap(
     query: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
     user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
     # Shared per-user default location (globals.location): --set-default,
     # --clear-default, and the empty-query fallback
-    user_store = getattr(backend.parent, "user_store", None)
+    user_store = getattr(agent.parent, "user_store", None)
     query, early_response = resolve_location(
-        query, user_id, user_store, backend.console, "weathermap"
+        query, user_id, user_store, agent.console, "weathermap"
     )
     if early_response is not None:
         return early_response
 
     try:
         # Get API key from config
-        api_key = backend.config.get("weather", {}).get("api_key")
+        api_key = agent.config.get("weather", {}).get("api_key")
         if not api_key:
             return (
                 "Weather API key not configured. Add 'weather.api_key' to config.yml",
@@ -215,12 +215,12 @@ def doWeatherMap(
         layer_code, layer_name = LAYERS[layer_flag]
 
         # Geocode the location
-        backend.console.log(f"[blue]Geocoding location: {location_query}")
+        agent.console.log(f"[blue]Geocoding location: {location_query}")
         location_name, lat, lon = _geocodeLocation(location_query, api_key)
-        backend.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
+        agent.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
 
         # Fetch and stitch the map
-        backend.console.log(f"[blue]Fetching {layer_name} map tiles (zoom {zoom})")
+        agent.console.log(f"[blue]Fetching {layer_name} map tiles (zoom {zoom})")
         image = _stitch_map(lat, lon, layer_code, zoom, api_key)
 
         if image is None:

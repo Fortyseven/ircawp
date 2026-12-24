@@ -44,13 +44,13 @@ def mock_console():
 
 
 @pytest.fixture
-def mock_backend():
-    """Provide a mock backend instance."""
-    backend = MagicMock()
-    backend.console = MockConsole()
-    backend.name = "test_backend"
-    backend.config = {}
-    return backend
+def mock_agent():
+    """Provide a mock agent instance."""
+    agent = MagicMock()
+    agent.console = MockConsole()
+    agent.name = "test_agent"
+    agent.config = {}
+    return agent
 
 
 @pytest.fixture
@@ -67,25 +67,10 @@ def mock_media_backend():
 def test_config() -> Dict[str, Any]:
     """Provide a test configuration dictionary."""
     return {
-        "tools_enabled": True,
         "model": "gpt-4",
         "temperature": 0.7,
         "max_tokens": 2000,
     }
-
-
-@pytest.fixture
-def mock_llm_backend(mock_console, test_config):
-    """Provide a fully mocked LLM backend."""
-    backend = MagicMock()
-    backend.console = mock_console
-    backend.config = test_config
-    backend.name = "openai"
-    backend.model = "gpt-4"
-    # Mock inference method
-    backend.infer = MagicMock(return_value="Test response")
-    backend.infer_with_tools = MagicMock(return_value=("Test response", []))
-    return backend
 
 
 @pytest.fixture
@@ -102,7 +87,7 @@ def mock_plugin():
 @pytest.fixture
 def mock_tool():
     """Provide a mock tool instance."""
-    from app.backends.tools.ToolBase import ToolBase
+    from app.agent.tools.ToolBase import ToolBase
 
     class TestTool(ToolBase):
         name = "test_tool"
@@ -110,7 +95,7 @@ def mock_tool():
         expertise_areas = ["testing"]
 
         def execute(self, **kwargs):
-            from app.backends.tools.ToolBase import ToolResult
+            from app.agent.tools.ToolBase import ToolResult
 
             return ToolResult(text="Test tool executed")
 
@@ -191,7 +176,7 @@ def clean_tool_registry():
 
     Returns the _tools registry and clears it before and after the test.
     """
-    from app.backends.tools import _tools
+    from app.agent.tools import _tools
 
     original_tools = _tools.copy()
     _tools.clear()

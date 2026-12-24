@@ -5,7 +5,7 @@ Returns a random fortune-teller style response to any question.
 
 import random
 from app.media_backends.MediaBackend import MediaBackend
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from .__PluginBase import PluginBase
 
 
@@ -42,7 +42,7 @@ RESPONSES = [
 def eightball(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool, dict]:
     """Return a random Magic 8-Ball response."""

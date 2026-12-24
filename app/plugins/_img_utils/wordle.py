@@ -1,4 +1,4 @@
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .batch import doBatchImages
 from pydantic import BaseModel
@@ -52,7 +52,7 @@ class WordleAlleyCountResponse(BaseModel):
     alley_count: int = 0
 
 
-def extract_words(backend: Ircawp_Backend, media: list) -> list[str]:
+def extract_words(agent: Agent, media: list) -> list[str]:
     SPROMPT = """You are an expert at parsing Wordle game boards.
 Your task is to extract each horizontal word from every filled row in the grid,
 reading left to right. Empty rows (no letters) must be skipped.
@@ -70,13 +70,12 @@ Rules:
     try:
         preprocessed_media = [preprocess_wordle_image(media[0])]
     except Exception as e:
-        backend.console.log(f"[yellow]Wordle preprocessing failed, using original: {e}")
+        agent.console.log(f"[yellow]Wordle preprocessing failed, using original: {e}")
 
-    response, _ = backend.runInference(
+    response = agent.complete(
         system_prompt=SPROMPT,
         prompt="Extract all words from this Wordle board. Each word must be exactly 5 letters.",
         media=preprocessed_media,
-        use_tools=False,
         format=WordleWordsResponse,
         temperature=0.1,
     )
@@ -89,7 +88,7 @@ Rules:
 def subcommand_wordle(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     ALLEY_ANALYSIS_PROMPT = """
@@ -105,7 +104,7 @@ Analyze the composite image, which contains four distinct scenes. For each scene
             {},
         )
 
-    words = extract_words(backend, media)
+    words = extract_words(agent, media)
 
     if DEBUG:
         return (
@@ -122,7 +121,7 @@ Analyze the composite image, which contains four distinct scenes. For each scene
     themes = ", ".join(word.lower() for word in words)
     imagegen_prompt = IMAGEGEN_PROMPT.format(themes=themes)
 
-    batch = doBatchImages(imagegen_prompt, [], backend, media_backend, config)
+    batch = doBatchImages(imagegen_prompt, [], agent, media_backend, config)
 
     # add extracted words to the response
     foo, bar, baz, quux = batch
@@ -139,17 +138,16 @@ Analyze the composite image, which contains four distinct scenes. For each scene
 
     # Grid was successful, now analyze it for alleys
     try:
-        alley_response, _ = backend.runInference(
+        alley_response = agent.complete(
             system_prompt=ALLEY_ANALYSIS_PROMPT,
             media=[bar],  # bar is the grid_path
-            use_tools=False,
             format=WordleAlleyCountResponse,
             temperature=0.1,
         )
         alley_data = WordleAlleyCountResponse.model_validate_json(alley_response)
         alley_count = alley_data.alley_count
     except Exception as e:
-        backend.console.log(f"[yellow on black] Alley analysis failed: {e}")
+        agent.console.log(f"[yellow on black] Alley analysis failed: {e}")
         return (
             f"Extracted words: `{', '.join(words)}` | Alley analysis failed.",
             bar,

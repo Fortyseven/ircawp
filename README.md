@@ -29,7 +29,7 @@ But for now, the standard LLM weirdness is good enough for me! ;)
 
 -   Designed to work on lower-end hardware first. (I personally deploy this on a small AMD Ryzen 5 5625U based media box that sits on a shelf.)
 -   Request queue that processes requests in the order received.
--   OpenAI backend (compatible with Ollama, LMStudio, etc.)
+-   Works with any OpenAI-compatible server (Ollama, LMStudio, llama.cpp, etc.)
 -   LLM tool calling system — the bot can call external functions (weather, Wikipedia, calculator, network tools) during inference for richer, fact-checked responses.
 -   Easy plugin support to add new `/slash` commands with arguments; return images and text.
     -   Includes weather, news, Hacker News, transcription, translation, YouTube summaries, and a host of chatbot 'personalities' to ask advice of.
@@ -58,8 +58,7 @@ But for now, the standard LLM weirdness is good enough for me! ;)
 The main config is in `config.yml`. Key sections:
 
 -   `frontend`: Which frontend to use (currently `slack`)
--   `backend`: Which LLM backend to use (`openai`, or the experimental `agent_aimee`)
--   `openai`: API URL, key, model, temperature, and `tools_enabled` (enable/disable LLM tool calling)
+-   `openai`: API URL, key, model, temperature, and the agent's limits per message (`max_turns`, `max_seconds`). The model must support tool calling
 -   `imagegen`: Image generation settings:
     -   `backend`: Which image backend to use
     -   `media_server_url`: URL of the media-server (e.g. `http://localhost:8100`)
@@ -173,7 +172,7 @@ A base set of plugins are included, including but not limited to:
 
 ### LLM Tool Calling
 
-Beyond plugins, the bot supports LLM tool calling — the model can autonomously call tools during conversation for fact-checking, calculations, weather lookups, Wikipedia searches, and network diagnostics. Controlled via `openai.tools_enabled` in config.
+Beyond plugins, the bot supports LLM tool calling — the model can autonomously call tools during conversation for fact-checking, calculations, weather lookups, Wikipedia searches, and network diagnostics.
 
 ### Authoring New Plugins
 
@@ -185,7 +184,7 @@ from .__PluginBase import PluginBase
 def my_function(
     prompt: str,
     media: list,
-    backend,
+    agent,
     media_backend = None,
 ) -> tuple[str, str, bool, dict]:
     """
@@ -194,7 +193,7 @@ def my_function(
     Args:
         prompt: The user's query text
         media: List of attached media file paths
-        backend: The LLM backend instance (for inference calls)
+        agent: The agent; agent.complete(prompt, system_prompt) returns LLM text
         media_backend: The media-server client (for image generation)
 
     Returns:
@@ -219,7 +218,7 @@ plugin = PluginBase(
 
 **Key components:**
 
-- **main function**: Must accept `(prompt, media, backend, media_backend)` and return `(response_text, media_path, skip_imagegen, metadata_dict)`
+- **main function**: Must accept `(prompt, media, agent, media_backend)` and return `(response_text, media_path, skip_imagegen, metadata_dict)`
 - **triggers**: Command names (without the `/`) that invoke your plugin. The plugin's filename always works; extra names here are aliases
 - **description**: Displayed in `/help` output
 - **prompt_required**: Set to `False` if the plugin works without arguments
@@ -229,7 +228,7 @@ All `*.py` files in `app/plugins/` are automatically loaded at runtime. See [8ba
 
 ### Authoring LLM Tools
 
-Tools are different from plugins — they're called autonomously by the LLM during inference (not via slash commands). See [app/backends/tools/README.md](app/backends/tools/README.md) for the full guide. Quick example:
+Tools are different from plugins — they're called autonomously by the agent while it answers (not via slash commands). See [app/agent/tools/README.md](app/agent/tools/README.md) for the full guide. Quick example:
 
 ```python
 from .ToolBase import ToolBase, ToolResult
@@ -260,7 +259,7 @@ class MyTool(ToolBase):
         }
 ```
 
-Place tools in `app/backends/tools/<tool_name>/tool.py` — they're auto-discovered.
+Place tools in `app/agent/tools/<tool_name>/tool.py` — they're auto-discovered.
 
 ## Architecture
 
@@ -269,6 +268,7 @@ The bot is structured as a coordinator pattern with decoupled services:
 -   **Ircawp** — coordinator that wires dependencies and provides the public API
 -   **MessageRouter** — request queue, dispatch, and thread management
 -   **PluginManager** — plugin discovery, lifecycle, and execution
+-   **Agent** — answers messages, calling tools as needed
 -   **MediaManager** — media file handling and cleanup
 -   **URLExtractor** — URL extraction and content fetching
 -   **Media-Server** — separate FastAPI service for image generation (OpenAI-compatible API)

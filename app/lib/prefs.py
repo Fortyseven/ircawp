@@ -12,6 +12,26 @@ currently the shared default location used by /weather, /forecast,
 # location-based plugins read the same key.
 LOCATION_KEY = "globals.location"
 
+# Preferences the agent is told about, as {key: label}. Add new user-wide
+# settings here; anything not listed stays out of the prompt.
+AGENT_VISIBLE_PREFS = {
+    LOCATION_KEY: "Location",
+}
+MAX_PREF_CHARS = 200
+
+
+def user_profile(user_store, user_id: str) -> dict[str, str]:
+    """Return a user's agent-visible preferences as {label: value}."""
+    if not user_store or not user_id:
+        return {}
+    profile = {}
+    for key, label in AGENT_VISIBLE_PREFS.items():
+        # Users type these values, so keep each to one short line in the prompt
+        value = " ".join((user_store.get(user_id, key) or "").split())
+        if value:
+            profile[label] = value[:MAX_PREF_CHARS]
+    return profile
+
 
 def no_location_message(plugin: str) -> str:
     """Friendly guidance shown when a location plugin gets no location."""

@@ -14,6 +14,10 @@ from pathlib import Path
 import requests
 import urllib3
 
+CONNECT_TIMEOUT = 10
+# The server holds a request open for the whole job, model load included.
+DEFAULT_REQUEST_TIMEOUT = 900
+
 # Image types the media-server accepts as inline base64 input. Anything else
 # falls back to PNG, which the server sniffs anyway.
 MIME_BY_EXT = {
@@ -49,6 +53,7 @@ class MediaBackend:
         server_url: str,
         backend_id: str | None = None,
         edits_backend_id: str | None = None,
+        request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
     ):
         """
         Args:
@@ -57,10 +62,12 @@ class MediaBackend:
             edits_backend_id: Optional backend for /images/edits. When set,
                 edits use this model instead of backend_id; when None, both
                 generations and edits use backend_id.
+            request_timeout: Seconds to wait for a job before giving up.
         """
         self.server_url = server_url.rstrip("/")
         self.backend_id = backend_id
         self.edits_backend_id = edits_backend_id or backend_id
+        self.request_timeout = request_timeout
         self.last_imagegen_prompt = None
 
     def execute(
@@ -69,7 +76,7 @@ class MediaBackend:
         config: dict = {},
         batch_id=None,
         media=[],
-        backend=None,
+        agent=None,
     ) -> tuple[str, str]:
         """Execute image generation via the media-server.
 
@@ -78,7 +85,7 @@ class MediaBackend:
             config: Generation config (aspect, scale, remaster, etc.)
             batch_id: Optional batch index for multi-image generation
             media: List of local file paths to input images
-            backend: Ircawp_Backend (kept for signature compatibility, not used)
+            agent: Agent (kept for signature compatibility, not used)
 
         Returns:
             tuple[str, str]: (local_image_path, final_prompt)
@@ -201,7 +208,12 @@ class MediaBackend:
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
         try:
-            response = requests.post(url, json=body, verify=False)
+            response = requests.post(
+                url,
+                json=body,
+                verify=False,
+                timeout=(CONNECT_TIMEOUT, self.request_timeout),
+            )
             response.raise_for_status()
 
             # Extract the first image from the response

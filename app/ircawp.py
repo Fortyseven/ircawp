@@ -4,6 +4,8 @@ import os
 
 from rich import console as rich_console
 from rich.traceback import install
+from app.agent import Agent
+from app.lib.prefs import user_profile
 from app.lib.thread_history import ThreadManager
 from app.core import MessageRouter, PluginManager, MediaManager, URLExtractor, UserStore
 from app.core.message_router import _conversation_history
@@ -29,7 +31,7 @@ class Ircawp:
     """
     Main orchestrator for the ircawp bot.
 
-    Wires together frontend, backend, plugins, and routing services.
+    Wires together frontend, agent, plugins, and routing services.
     """
 
     def __init__(self, config: dict):
@@ -51,11 +53,15 @@ class Ircawp:
             db_path=os.path.join(data_dir, "ircawp.db"), console=self.console
         )
 
-        # Initialize backend
-        self._init_backend()
-
-        # Initialize image generation backend (optional)
+        # Initialize image generation (optional)
         self._init_imagegen()
+
+        self.agent = Agent(
+            console=self.console,
+            config=self.config,
+            parent=self,
+            media_backend=self.imagegen,
+        )
 
         # Initialize core services
         self.media_manager = MediaManager(
@@ -67,7 +73,7 @@ class Ircawp:
 
         self.plugin_manager = PluginManager(
             console=self.console,
-            backend=self.backend,
+            agent=self.agent,
             imagegen=self.imagegen,
             debug=DEBUG,
         )
@@ -80,7 +86,7 @@ class Ircawp:
             process_text_callback=self._process_text_message,
             egest_callback=self._egest_message,
             config=self.config,
-            backend=self.backend,
+            agent=self.agent,
             debug=DEBUG,
         )
 
@@ -99,28 +105,15 @@ class Ircawp:
 
         self.frontend = frontend(console=self.console, parent=self, config=self.config)
 
-    def _init_backend(self) -> None:
-        """Initialize the backend from config."""
-        backend_id = self.config.get("backend")
-        self.console.log(f"- [yellow]Using backend: {backend_id}")
-
-        backend = getattr(
-            importlib.import_module(f"app.backends.{backend_id}"),
-            backend_id.capitalize(),
-        )
-
-        self.backend = backend(
-            console=self.console,
-            parent=self,
-            config=self.config,
-        )
-
     def _init_imagegen(self) -> None:
         """Initialize the image generation client from config (optional).
 
         The MediaBackend is now an HTTP client to the media-server.
         """
-        from app.media_backends.MediaBackend import MediaBackend
+        from app.media_backends.MediaBackend import (
+            DEFAULT_REQUEST_TIMEOUT,
+            MediaBackend,
+        )
 
         if "imagegen" in self.config and isinstance(self.config["imagegen"], dict):
             imagegen_config = self.config["imagegen"]
@@ -146,19 +139,13 @@ class Ircawp:
                 server_url=server_url,
                 backend_id=backend_id,
                 edits_backend_id=edits_backend_id,
+                request_timeout=imagegen_config.get(
+                    "request_timeout", DEFAULT_REQUEST_TIMEOUT
+                ),
             )
-
-            if hasattr(self.backend, "update_media_backend"):
-                self.backend.update_media_backend(self.imagegen)
-            else:
-                self.backend.media_backend = self.imagegen
         else:
             self.console.log("- [red]Image generator disabled")
             self.imagegen = None
-            if hasattr(self.backend, "update_media_backend"):
-                self.backend.update_media_backend(None)
-            else:
-                self.backend.media_backend = None
 
     def ingestMessage(
         self,
@@ -234,14 +221,20 @@ class Ircawp:
         # to keep egestion isolated to frontend delivery.
 
     def _process_text_message(
-        self, message: str, user_id: str, incoming_media: list = None, aux=None
+        self,
+        message: str,
+        username: str,
+        user_id: str = "",
+        incoming_media: list = None,
+        aux=None,
     ) -> tuple:
         """
         Process a regular text message (internal callback).
 
         Args:
             message (str): The message text
-            user_id (str): User ID who sent the message
+            username (str): Display name of the sender
+            user_id (str): Stable ID of the sender, for per-user data
             incoming_media (list): An array of local file path strings to incoming media.
             aux: Auxiliary routing data
 
@@ -294,16 +287,13 @@ class Ircawp:
                     "[yellow]No plugin context to inject"
                 )
 
-        response, tool_images = self.backend.runInference(
-            prompt=message,
-            system_prompt=None,
-            username=user_id,
+        return self.agent.respond(
+            message,
+            username=username,
+            profile=user_profile(self.user_store, user_id),
             media=incoming_media,
-            aux=aux,
-            conversation_history=conversation_hist if conversation_hist else None,
+            history=conversation_hist,
         )
-
-        return response, tool_images
 
     def start(self):
         """Start the bot: begin message processing and start the frontend."""

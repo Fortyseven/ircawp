@@ -36,7 +36,7 @@ Ircawp (coordinator)
   ├── PluginManager      — plugin discovery & execution
   ├── MediaManager       — media file lifecycle
   ├── URLExtractor       — URL extraction & content fetching
-  ├── Backend (OpenAI)   — LLM inference with tool calling
+  ├── Agent              — agent loop (AgentAImee), tools, LLM access
   ├── Frontend (Slack)   — Slack event handling
   └── MediaBackend       — HTTP client → media-server
 ```
@@ -56,8 +56,8 @@ Ircawp (coordinator)
 | ---------------------------- | -------------------------------------------------- |
 | `app/`                       | Main bot application                               |
 | `app/core/`                  | Core services (MessageRouter, PluginManager, etc.) |
-| `app/backends/`              | LLM backends (OpenAI) + tool calling system        |
-| `app/backends/tools/`        | LLM tools (auto-discovered from subdirs)           |
+| `app/agent/`                 | Agent loop, LLM client, tool manager               |
+| `app/agent/tools/`           | Agent tools (auto-discovered from subdirs)         |
 | `app/frontends/`             | Frontend implementations (Slack)                   |
 | `app/plugins/`               | Slash command plugins (auto-discovered `*.py`)     |
 | `app/media_backends/`        | HTTP client for media-server                       |
@@ -68,14 +68,14 @@ Ircawp (coordinator)
 
 ## Configuration
 
-- **`config.yml`** — main bot config (frontend, backend, imagegen, LLM prompts, weather API)
+- **`config.yml`** — main bot config (frontend, LLM server, imagegen, LLM prompts, weather API)
 - **`.env`** — Slack API credentials, secrets
 
 Key config sections:
 
 - `imagegen.backend` — which image backend (e.g. `flux2klein`)
 - `imagegen.media_server_url` — URL of the media-server
-- `openai.tools_enabled` — enable/disable LLM tool calling
+- `openai.*` — LLM server, model, and agent limits (`max_turns`, `max_seconds`)
 
 ## Plugin System
 
@@ -84,15 +84,15 @@ Plugins are `*.py` files in `app/plugins/` that export a `plugin` variable (a `P
 **Plugin signature:**
 
 ```python
-def main(prompt: str, media: list, backend, media_backend) -> tuple[str, str, bool, dict]:
+def main(prompt: str, media: list, agent, media_backend) -> tuple[str, str, bool, dict]:
     # Returns: (response_text, media_path, skip_imagegen, metadata)
 ```
 
-See `app/plugins/__PluginBase.py` for the full interface. Examples: `8ball.py`, `weather.py`.
+For LLM calls use `agent.complete(prompt, system_prompt)`, which returns text. See `app/plugins/__PluginBase.py` for the full interface. Examples: `8ball.py`, `weather.py`.
 
-## LLM Tool Calling System
+## Agent Tools
 
-Tools are called autonomously by the LLM during inference (not via slash commands). They live in `app/backends/tools/<tool_name>/tool.py` and are auto-discovered.
+Tools are called autonomously by the agent while it answers (not via slash commands). They live in `app/agent/tools/<tool_name>/tool.py` and are auto-discovered.
 
 **Tool interface:**
 
@@ -111,7 +111,7 @@ class MyTool(ToolBase):
         # Return OpenAI function calling schema
 ```
 
-See `app/backends/tools/README.md` for full docs.
+See `app/agent/tools/README.md` for full docs.
 
 ## Message Flow
 
@@ -119,7 +119,7 @@ See `app/backends/tools/README.md` for full docs.
 2. `Ircawp.ingestMessage()` → `MessageRouter.ingest()` (queued)
 3. `MessageRouter._message_queue_loop()` processes:
     - Plugin command? → `PluginManager.execute_plugin()`
-    - Text message → `URLExtractor.augment()` → `Backend.runInference()` (with tool calling)
+    - Text message → `URLExtractor.augment()` → `Agent.respond()` (agent loop with tools)
 4. `MediaManager.cleanup_media_files()`
 5. `Ircawp._egest_message()` → `Frontend.egestEvent()` → user sees response
 
@@ -127,7 +127,7 @@ See `app/backends/tools/README.md` for full docs.
 
 - Ask before creating tests; not every change requires a new test
 - Tests use `pytest` with fixtures in `tests/conftest.py`
-- Key fixtures: `mock_backend`, `mock_media_backend`, `mock_console`, `mock_plugin`, `mock_tool`
+- Key fixtures: `mock_agent`, `mock_media_backend`, `mock_console`, `mock_plugin`, `mock_tool`
 - Run: `just test` or `python -m pytest tests/ -v`
 
 ## Coding Conventions

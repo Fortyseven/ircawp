@@ -11,19 +11,19 @@ class PluginManager:
     """Manages plugin lifecycle: discovery, loading, and execution."""
 
     def __init__(
-        self, console: Console, backend: Any, imagegen: Any = None, debug: bool = True
+        self, console: Console, agent: Any, imagegen: Any = None, debug: bool = True
     ):
         """
         Initialize the plugin manager.
 
         Args:
             console: Rich console for logging
-            backend: The LLM backend instance
+            agent: The Agent, passed to plugins
             imagegen: The image generation backend instance (optional)
             debug: Whether to enable debug logging
         """
         self.console = console
-        self.backend = backend
+        self.agent = agent
         self.imagegen = imagegen
         self.debug = debug
         self.plugins: Dict = {}
@@ -33,6 +33,21 @@ class PluginManager:
         plugins.load(self.console)
         self.plugins = PLUGINS
         self.console.log(f"[green]Loaded {len(self.plugins)} plugins")
+
+    def resolve_name(self, name: str) -> Optional[str]:
+        """
+        Map a command name or trigger alias to its registered plugin name.
+
+        Plugins are registered by module filename; that name wins over any
+        alias another plugin declares in `triggers`.
+        """
+        name = name.lower()
+        if name in self.plugins:
+            return name
+        for plugin_name, plugin in self.plugins.items():
+            if name in plugin.triggers:
+                return plugin_name
+        return None
 
     def get_plugin(self, name: str) -> Optional[Any]:
         """
@@ -44,7 +59,7 @@ class PluginManager:
         Returns:
             The plugin instance, or None if not found
         """
-        return self.plugins.get(name)
+        return self.plugins.get(self.resolve_name(name))
 
     def has_plugin(self, name: str) -> bool:
         """
@@ -56,7 +71,7 @@ class PluginManager:
         Returns:
             True if plugin exists, False otherwise
         """
-        return name in self.plugins
+        return self.resolve_name(name) is not None
 
     def execute_plugin(
         self, plugin_name: str, message: str, user_id: str, media: List[str] = None
@@ -73,11 +88,12 @@ class PluginManager:
         Returns:
             Tuple of (response_text, media_filename, skip_imagegen, metadata)
         """
-        # Plugin names are registered lowercase; match commands case-insensitively
-        plugin_name = plugin_name.lower()
+        resolved_name = self.resolve_name(plugin_name)
 
-        if not self.has_plugin(plugin_name):
-            return f"Plugin {plugin_name} not found.", None, True, {}
+        if resolved_name is None:
+            return f"Plugin {plugin_name.lower()} not found.", None, True, {}
+
+        plugin_name = resolved_name
 
         self.console.log(f"[white on green]Processing plugin: {plugin_name}")
 
@@ -93,7 +109,7 @@ class PluginManager:
             plugin_name
         ].execute(
             query=clean_message,
-            backend=self.backend,
+            agent=self.agent,
             media=media,
             media_backend=self.imagegen,
             user_id=user_id,
@@ -137,4 +153,4 @@ class PluginManager:
             return None
 
         plugin_name = message.split(" ")[0][1:].lower()
-        return plugin_name if self.has_plugin(plugin_name) else None
+        return self.resolve_name(plugin_name)

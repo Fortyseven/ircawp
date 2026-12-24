@@ -1,5 +1,5 @@
 from typing import Optional
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 
 
@@ -30,22 +30,21 @@ class PluginCharacter:
         self,
         query: str,
         media: list,
-        backend: Ircawp_Backend,
+        agent: Agent,
         media_backend: MediaBackend | None = None,
         user_id: str = "",
     ) -> tuple[str, str | dict]:
         # user_id is accepted for signature parity with PluginBase (unused here)
         print(
-            "STEALTH: PluginCharacter execute: ", query, media, backend, media_backend
+            "STEALTH: PluginCharacter execute: ", query, media, agent, media_backend
         )
         image_url = []
         if not query.strip() and not media:
             return self.msg_empty_query, "", True, {}
         try:
-            inf_response, _ = backend.runInference(
+            inf_response = agent.complete(
                 prompt=query,
                 system_prompt=self.system_prompt.strip(),
-                use_tools=False,
                 media=media,
                 temperature=0.8,
             )
@@ -56,7 +55,7 @@ class PluginCharacter:
 
                 image_url, _ = media_backend.execute(
                     imagen_prompt,
-                    backend=backend,
+                    agent=agent,
                     config={
                         "skip_refinement": True,
                     },

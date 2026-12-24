@@ -1,12 +1,13 @@
 frontend: slack
-backend: openai
 openai:
     api_url: http://localhost:11434 # server root, without /v1
     api_key: ""
-    model: your-model-name
+    model: your-model-name # must support tool calling
     temperature: 1.0
-    tools_enabled: false
-    # request_timeout: 600 # seconds to wait for a full response
+    # request_timeout: 600 # seconds to wait for one LLM response
+    # Agent limits per message
+    # max_turns: 6
+    # max_seconds: 300
 # Image generation is optional. It needs the separate media-server project.
 # imagegen:
 #     backend: flux2klein

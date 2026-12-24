@@ -37,7 +37,7 @@ class ToolBase(ABC):
     Base class for all tools.
 
     Tools have access to:
-    - backend: The LLM backend instance (for making additional inferences)
+    - agent: The Agent (for making additional inferences)
     - media_backend: The media generation backend (for image generation)
     - console: Rich console for logging
     """
@@ -47,16 +47,16 @@ class ToolBase(ABC):
     description: str = "Base tool class"
     expertise_areas: List[str] = []  # Areas of expertise for this tool
 
-    def __init__(self, backend=None, frontend=None, media_backend=None, console=None):
+    def __init__(self, agent=None, frontend=None, media_backend=None, console=None):
         """
-        Initialize tool with access to backend services.
+        Initialize tool with access to app services.
 
         Args:
-            backend: The LLM backend instance
+            agent: The Agent
             media_backend: The media generation backend
             console: Rich console for logging
         """
-        self.backend = backend
+        self.agent = agent
         self.frontend = frontend
         self.media_backend = media_backend
         self.console = console
@@ -128,7 +128,7 @@ class DecoratedTool(ToolBase):
         description: str | None = None,
         args_schema: type[BaseModel] | None = None,
         expertise_areas: List[str] | None = None,
-        backend=None,
+        agent=None,
         media_backend=None,
         console=None,
     ):
@@ -141,13 +141,13 @@ class DecoratedTool(ToolBase):
             description: Tool description (defaults to function docstring)
             args_schema: Pydantic model for input validation
             expertise_areas: Areas of expertise for this tool
-            backend: LLM backend instance
+            agent: The Agent
             media_backend: Media generation backend
             console: Rich console for logging
         """
-        # ToolBase.__init__ signature is (backend=None, frontend=None, media_backend=None, console=None)
+        # ToolBase.__init__ signature is (agent=None, frontend=None, media_backend=None, console=None)
         # so we must pass these by keyword to avoid positional mixups.
-        super().__init__(backend=backend, media_backend=media_backend, console=console)
+        super().__init__(agent=agent, media_backend=media_backend, console=console)
 
         self._func = func
         self.name = name or func.__name__
@@ -171,7 +171,7 @@ class DecoratedTool(ToolBase):
 
         for param_name, param in sig.parameters.items():
             # Skip injected parameters
-            if param_name in ("backend", "media_backend", "console"):
+            if param_name in ("agent", "media_backend", "console"):
                 continue
 
             param_type = type_hints.get(param_name, str)
@@ -251,10 +251,10 @@ class DecoratedTool(ToolBase):
 
     def execute(self, **kwargs) -> ToolResult:
         """Execute the wrapped function."""
-        # Inject backend services if function accepts them
+        # Inject app services if function accepts them
         sig = inspect.signature(self._func)
-        if "backend" in sig.parameters:
-            kwargs["backend"] = self.backend
+        if "agent" in sig.parameters:
+            kwargs["agent"] = self.agent
         if "media_backend" in sig.parameters:
             kwargs["media_backend"] = self.media_backend
         if "console" in sig.parameters:
@@ -329,14 +329,14 @@ def tool(
 
     def decorator(func: Callable) -> DecoratedTool:
         # Return a factory function that creates the tool when called
-        def tool_factory(backend=None, media_backend=None, console=None):
+        def tool_factory(agent=None, media_backend=None, console=None):
             return DecoratedTool(
                 func=func,
                 name=name,
                 description=description,
                 expertise_areas=expertise_areas,
                 args_schema=args_schema,
-                backend=backend,
+                agent=agent,
                 media_backend=media_backend,
                 console=console,
             )

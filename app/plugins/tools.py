@@ -2,7 +2,7 @@
 Tools command, returns a list of registered LLM tool-calling functions.
 """
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
 
@@ -10,22 +10,19 @@ from .__PluginBase import PluginBase
 def tools(
     query: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str]:
     """List all registered tool-calling functions available to the LLM."""
 
-    # Check if backend has tools support
-    if not hasattr(backend, "available_tools"):
-        return "This backend doesn't support tool calling.", "", True, {}
-
-    if not backend.available_tools:
+    available_tools = agent.tool_manager.available_tools
+    if not available_tools:
         return "No tools are currently registered.", "", True, {}
 
     output = "Registered LLM tools:\n\n"
 
     # Sort tools by name for consistent output
-    sorted_tools = sorted(backend.available_tools.items())
+    sorted_tools = sorted(available_tools.items())
 
     for tool_name, tool_instance in sorted_tools:
         # Get the tool's description
@@ -58,7 +55,7 @@ def tools(
             output += f"  {description}\n"
             output += f"  (Error retrieving schema: {e})\n\n"
 
-    total = len(backend.available_tools)
+    total = len(available_tools)
     return (
         f"{output}Total: {total} tool{'s' if total != 1 else ''} registered",
         "",

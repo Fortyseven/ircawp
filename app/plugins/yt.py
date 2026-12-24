@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 import yt_dlp
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.youtube import (
     getYouTubeAudio,
@@ -121,16 +121,16 @@ def _get_cache_key(video_id: str, cache_type: str = "transcript") -> str:
     return f"yt_{cache_type}_{video_id}"
 
 
-def _get_config_values(backend: Ircawp_Backend) -> dict:
-    """Extract YouTube-related config values from backend config.
+def _get_config_values(agent: Agent) -> dict:
+    """Extract YouTube-related config values from the app config.
 
     Args:
-        backend: Backend instance with config
+        agent: Agent, for its config
 
     Returns:
         Dict with config values (max_duration_minutes, max_size_mb, etc.)
     """
-    youtube_config = backend.config.get("youtube", {})
+    youtube_config = agent.config.get("youtube", {})
 
     return {
         "max_duration_minutes": youtube_config.get("max_duration_minutes"),
@@ -148,7 +148,7 @@ def _get_config_values(backend: Ircawp_Backend) -> dict:
 def yt(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool, dict]:
     """Main plugin function for YouTube transcription.
@@ -156,7 +156,7 @@ def yt(
     Args:
         prompt: User's prompt containing YouTube URL
         media: List of media files (unused for this plugin)
-        backend: LLM backend for summaries
+        agent: Agent, for summaries
         media_backend: Image generation backend (unused)
 
     Returns:
@@ -203,14 +203,14 @@ def yt(
     video_id = extractVideoId(url)
 
     # Get config values
-    cfg = _get_config_values(backend)
+    cfg = _get_config_values(agent)
     transcript_cache_key = _get_cache_key(video_id, "transcript")
     audio_cache_key = _get_cache_key(video_id, "audio")
 
     # Check if transcript is already cached
     cached_data = get_cache(transcript_cache_key)
     if cached_data:
-        backend.console.log(f"[green]Using cached transcript for video {video_id}")
+        agent.console.log(f"[green]Using cached transcript for video {video_id}")
         transcript = cached_data["transcript"]
         metadata = cached_data["metadata"]
 
@@ -236,7 +236,7 @@ def yt(
             return response, transcript_file, True, {}
 
         # Otherwise (default), generate summary from cached transcript
-        backend.console.log("[blue]Generating summary from cached transcript...")
+        agent.console.log("[blue]Generating summary from cached transcript...")
 
         summary_prompt = f"Transcript from video '{metadata.get('title', 'Unknown')}':\n\n{transcript}"
 
@@ -245,14 +245,13 @@ def yt(
         if config.get("ei5"):
             system_prompt = SUMMARY_EI5_PROMPT
 
-        summary, _ = backend.runInference(
+        summary = agent.complete(
             system_prompt=system_prompt,
             prompt=summary_prompt,
             temperature=0.3,
-            use_tools=False,
         )
 
-        backend.console.log("[green]Summary generated")
+        agent.console.log("[green]Summary generated")
 
         metadata_text = formatMetadata(metadata)
         response = f"**YouTube Transcription Summary**\n\n{metadata_text}\n\n**Summary:**\n{summary}"
@@ -272,24 +271,24 @@ def yt(
         # Try subtitle extraction first (unless forced to transcribe)
         if not config.get("force_transcribe"):
             try:
-                backend.console.log(
+                agent.console.log(
                     f"[blue]Attempting to extract subtitles from: {url}"
                 )
                 transcript, metadata = getYouTubeSubtitles(url)
 
                 if transcript:
                     transcription_method = metadata.get("subtitle_type", "subtitle")
-                    backend.console.log(
+                    agent.console.log(
                         f"[green]Subtitles extracted ({transcription_method}, {len(transcript)} chars)"
                     )
                 else:
-                    backend.console.log(
+                    agent.console.log(
                         "[yellow]No subtitles available, will use audio transcription"
                     )
 
             except Exception as e:
-                backend.console.log(f"[yellow]Subtitle extraction failed: {e}")
-                backend.console.log("[yellow]Falling back to audio transcription")
+                agent.console.log(f"[yellow]Subtitle extraction failed: {e}")
+                agent.console.log("[yellow]Falling back to audio transcription")
 
         # Fall back to audio transcription if subtitles not available
         if not transcript:
@@ -300,7 +299,7 @@ def yt(
 
             try:
                 if cached_audio_path and Path(cached_audio_path).exists():
-                    backend.console.log(
+                    agent.console.log(
                         f"[green]Using cached audio for video {video_id}"
                     )
                     audio_path = cached_audio_path
@@ -315,7 +314,7 @@ def yt(
                         max_duration = cfg["max_duration_minutes"] * 60
 
                     # Download audio
-                    backend.console.log(f"[blue]Downloading audio from: {url}")
+                    agent.console.log(f"[blue]Downloading audio from: {url}")
 
                     # Use a persistent temp directory for caching
                     cache_dir = Path(tempfile.gettempdir()) / "ircawp_yt_cache"
@@ -328,7 +327,7 @@ def yt(
                         max_size_mb=cfg["max_size_mb"],
                     )
 
-                    backend.console.log(
+                    agent.console.log(
                         f"[green]Downloaded: {metadata.get('title', 'Unknown')}"
                     )
 
@@ -336,7 +335,7 @@ def yt(
                     set_cache(audio_cache_key, audio_path, ttl=DEFAULT_AUDIO_CACHE_TTL)
 
                 # Transcribe audio
-                backend.console.log("[blue]Transcribing audio with Whisper...")
+                agent.console.log("[blue]Transcribing audio with Whisper...")
 
                 # Get transcription backend
                 transcription_backend = get_transcription_backend(
@@ -348,7 +347,7 @@ def yt(
                 transcript = transcription_backend.transcribe(audio_path)
                 transcription_method = "whisper"
 
-                backend.console.log(
+                agent.console.log(
                     f"[green]Transcription complete ({len(transcript)} chars)"
                 )
 
@@ -378,11 +377,11 @@ def yt(
                 try:
                     if audio_path and Path(audio_path).exists():
                         Path(audio_path).unlink()
-                        backend.console.log("[yellow]Deleted cached audio file")
+                        agent.console.log("[yellow]Deleted cached audio file")
                     # Clear audio cache entry
                     set_cache(audio_cache_key, None, ttl=0)
                 except Exception as e:
-                    backend.console.log(f"[yellow]Could not delete audio file: {e}")
+                    agent.console.log(f"[yellow]Could not delete audio file: {e}")
 
             except Exception as e:
                 # Audio transcription failed
@@ -398,7 +397,7 @@ def yt(
         # Cache the transcript
         cache_data = {"transcript": transcript, "metadata": metadata}
         set_cache(transcript_cache_key, cache_data, ttl=cfg["cache_ttl_seconds"])
-        backend.console.log("[green]Transcript cached")
+        agent.console.log("[green]Transcript cached")
 
         # Format metadata for display
         metadata_text = formatMetadata(metadata)
@@ -429,18 +428,17 @@ def yt(
             return response, transcript_file, True, {}
 
         # Otherwise (default), generate summary
-        backend.console.log("[blue]Generating summary...")
+        agent.console.log("[blue]Generating summary...")
 
         summary_prompt = f"Transcript from video '{metadata.get('title', 'Unknown')}':\n\n{transcript}"
 
-        summary, _ = backend.runInference(
+        summary = agent.complete(
             system_prompt=SUMMARY_SYSTEM_PROMPT,
             prompt=summary_prompt,
             temperature=0.3,
-            use_tools=False,
         )
 
-        backend.console.log("[green]Summary generated")
+        agent.console.log("[green]Summary generated")
 
         response = f"\n\n{metadata_text}{method_note}\n\n*Summary:*\n{summary}"
         return response, "", True, {
@@ -474,7 +472,7 @@ def yt(
 
     except Exception as e:
         # Catch-all for unexpected errors
-        backend.console.log(f"[red]Unexpected error in /yt: {e}")
+        agent.console.log(f"[red]Unexpected error in /yt: {e}")
         return f"❌ Unexpected error: {str(e)}", "", True, {}
 
 

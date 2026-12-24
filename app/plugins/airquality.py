@@ -4,7 +4,7 @@ OpenWeather Air Pollution API.
 """
 
 import json
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from app.lib.network import fetchHtml
 from app.lib.prefs import resolve_location
@@ -93,22 +93,22 @@ def process_airquality_json(json_text: str, location_name: str) -> str:
 def doAirQuality(
     query: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
     user_id: str = "",
 ) -> tuple[str, str, bool, dict]:
     # Shared per-user default location (globals.location): --set-default,
     # --clear-default, and the empty-query fallback
-    user_store = getattr(backend.parent, "user_store", None)
+    user_store = getattr(agent.parent, "user_store", None)
     query, early_response = resolve_location(
-        query, user_id, user_store, backend.console, "airquality"
+        query, user_id, user_store, agent.console, "airquality"
     )
     if early_response is not None:
         return early_response
 
     try:
         # Get API key from config
-        api_key = backend.config.get("weather", {}).get("api_key")
+        api_key = agent.config.get("weather", {}).get("api_key")
         if not api_key:
             return (
                 "Weather API key not configured. Add 'weather.api_key' to config.yml",
@@ -118,20 +118,20 @@ def doAirQuality(
             )
 
         # Step 1: Geocode the location query
-        backend.console.log(f"[blue]Geocoding location: {query}")
+        agent.console.log(f"[blue]Geocoding location: {query}")
         location_name, lat, lon = _geocodeLocation(query, api_key)
-        backend.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
+        agent.console.log(f"[green]Found: {location_name} ({lat}, {lon})")
 
         # Step 2: Fetch air quality data
         airquality_url = (
             f"https://api.openweathermap.org/data/2.5/air_pollution"
             f"?lat={lat}&lon={lon}&appid={api_key}"
         )
-        backend.console.log(f"[blue]Fetching air quality from: {airquality_url}")
+        agent.console.log(f"[blue]Fetching air quality from: {airquality_url}")
         content = fetchHtml(airquality_url, bypass_cache=True)
 
         # Debug: Log first 200 chars of response
-        backend.console.log(f"[yellow]API Response preview: {content[:200]}")
+        agent.console.log(f"[yellow]API Response preview: {content[:200]}")
 
         result = process_airquality_json(content, location_name)
 

@@ -2,7 +2,7 @@
 Provides a language translation to English.
 """
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
 from pydantic import BaseModel, Field
@@ -63,16 +63,15 @@ class TranslationResponse(BaseModel):
 def translate(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
-    inf_response, _ = backend.runInference(
+    inf_response = agent.complete(
         system_prompt=SYSTEM_PROMPT,
         prompt=prompt.strip(),
         format=TranslationResponse,
         temperature=0.4,
         media=media,
-        use_tools=False,
     )
 
     try:

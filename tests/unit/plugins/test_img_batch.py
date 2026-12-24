@@ -59,12 +59,12 @@ def _dominant_channel(px):
 
 
 class TestComposeGrid:
-    def test_two_landscape_no_black_padding(self, tmp_path, mock_backend):
+    def test_two_landscape_no_black_padding(self, tmp_path, mock_agent):
         w, h = 100, 50
         red = _solid(tmp_path / "a.png", (w, h), (220, 0, 0))
         blue = _solid(tmp_path / "b.png", (w, h), (0, 0, 220))
 
-        grid_path = _compose_grid([red, blue], mock_backend)
+        grid_path = _compose_grid([red, blue], mock_agent)
         assert grid_path == str(tmp_path / "a_grid.jpg")
 
         grid = Image.open(grid_path)
@@ -75,42 +75,42 @@ class TestComposeGrid:
         # corner that was black under the old 2x2 layout is now image B
         assert _dominant_channel(grid.getpixel((w - 1, 2 * h - 1))) == 2
 
-    def test_three_portrait_row(self, tmp_path, mock_backend):
+    def test_three_portrait_row(self, tmp_path, mock_agent):
         w, h = 50, 100
         red = _solid(tmp_path / "a.png", (w, h), (220, 0, 0))
         green = _solid(tmp_path / "b.png", (w, h), (0, 220, 0))
         blue = _solid(tmp_path / "c.png", (w, h), (0, 0, 220))
 
-        grid_path = _compose_grid([red, green, blue], mock_backend)
+        grid_path = _compose_grid([red, green, blue], mock_agent)
         grid = Image.open(grid_path)
         assert grid.size == (3 * w, h)
         assert _dominant_channel(grid.getpixel((w // 2, h // 2))) == 0
         assert _dominant_channel(grid.getpixel((w + w // 2, h // 2))) == 1
         assert _dominant_channel(grid.getpixel((2 * w + w // 2, h // 2))) == 2
 
-    def test_four_unchanged_2x2(self, tmp_path, mock_backend):
+    def test_four_unchanged_2x2(self, tmp_path, mock_agent):
         w, h = 64, 32
         colors = [(220, 0, 0), (0, 220, 0), (0, 0, 220), (220, 220, 0)]
         paths = [
             _solid(tmp_path / f"img{i}.png", (w, h), colors[i]) for i in range(4)
         ]
 
-        grid_path = _compose_grid(paths, mock_backend)
+        grid_path = _compose_grid(paths, mock_agent)
         grid = Image.open(grid_path)
         assert grid.size == (2 * w, 2 * h)
         # bottom-right cell is the 4th image (yellow), not black
         assert _dominant_channel(grid.getpixel((2 * w - 1, 2 * h - 1))) in (0, 1)
 
-    def test_mixed_sizes_normalized_to_smallest(self, tmp_path, mock_backend):
+    def test_mixed_sizes_normalized_to_smallest(self, tmp_path, mock_agent):
         big = _solid(tmp_path / "a.png", (200, 100), (220, 0, 0))
         small = _solid(tmp_path / "b.png", (100, 50), (0, 0, 220))
 
-        grid_path = _compose_grid([big, small], mock_backend)
+        grid_path = _compose_grid([big, small], mock_agent)
         grid = Image.open(grid_path)
         assert grid.size == (100, 100)
 
-    def test_missing_file_returns_empty_and_logs(self, tmp_path, mock_backend):
+    def test_missing_file_returns_empty_and_logs(self, tmp_path, mock_agent):
         red = _solid(tmp_path / "a.png", (100, 50), (220, 0, 0))
-        result = _compose_grid([red, str(tmp_path / "nope.png")], mock_backend)
+        result = _compose_grid([red, str(tmp_path / "nope.png")], mock_agent)
         assert result == ""
-        assert any("grid compose failed" in m for m in mock_backend.console.messages)
+        assert any("grid compose failed" in m for m in mock_agent.console.messages)

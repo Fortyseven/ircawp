@@ -107,11 +107,11 @@ def test_media_manager_cleanup(tmp_path, mock_console):
 
 
 def test_plugin_manager_execute(
-    clean_plugin_registry, mock_plugin, mock_console, mock_backend
+    clean_plugin_registry, mock_plugin, mock_console, mock_agent
 ):
     clean_plugin_registry["test"] = mock_plugin
     mgr = PluginManager(
-        console=mock_console, backend=mock_backend, imagegen=None, debug=True
+        console=mock_console, agent=mock_agent, imagegen=None, debug=True
     )
     mgr.plugins = clean_plugin_registry
 
@@ -125,9 +125,9 @@ def test_plugin_manager_execute(
     assert kwargs["query"] == "hello"
 
 
-def test_plugin_manager_not_found(mock_console, mock_backend):
+def test_plugin_manager_not_found(mock_console, mock_agent):
     mgr = PluginManager(
-        console=mock_console, backend=mock_backend, imagegen=None, debug=True
+        console=mock_console, agent=mock_agent, imagegen=None, debug=True
     )
     mgr.plugins = {}
     resp, media, skip, meta = mgr.execute_plugin("missing", "/missing hi", "user")
@@ -138,11 +138,11 @@ def test_plugin_manager_not_found(mock_console, mock_backend):
 
 
 def test_plugin_manager_has_and_get(
-    clean_plugin_registry, mock_plugin, mock_console, mock_backend
+    clean_plugin_registry, mock_plugin, mock_console, mock_agent
 ):
     clean_plugin_registry["plug"] = mock_plugin
     mgr = PluginManager(
-        console=mock_console, backend=mock_backend, imagegen=None, debug=False
+        console=mock_console, agent=mock_agent, imagegen=None, debug=False
     )
     mgr.plugins = clean_plugin_registry
 
@@ -154,7 +154,7 @@ def test_plugin_manager_has_and_get(
 # MessageRouter ------------------------------------------------------
 
 
-def test_message_router_text_path(mock_console, mock_backend):
+def test_message_router_text_path(mock_console, mock_agent):
     responses = []
     cleaned = []
 
@@ -168,7 +168,7 @@ def test_message_router_text_path(mock_console, mock_backend):
     def cleanup(media_paths):
         cleaned.append(tuple(media_paths))
 
-    plugin_mgr = PluginManager(console=mock_console, backend=mock_backend, debug=False)
+    plugin_mgr = PluginManager(console=mock_console, agent=mock_agent, debug=False)
     plugin_mgr.plugins = {}
 
     router = MessageRouter(
@@ -190,7 +190,7 @@ def test_message_router_text_path(mock_console, mock_backend):
 
 
 def test_message_router_plugin_path(
-    mock_console, mock_plugin, clean_plugin_registry, mock_backend
+    mock_console, mock_plugin, clean_plugin_registry, mock_agent
 ):
     responses = []
 
@@ -204,7 +204,7 @@ def test_message_router_plugin_path(
         assert media_paths == []
 
     clean_plugin_registry["plug"] = mock_plugin
-    plugin_mgr = PluginManager(console=mock_console, backend=mock_backend, debug=False)
+    plugin_mgr = PluginManager(console=mock_console, agent=mock_agent, debug=False)
     plugin_mgr.plugins = clean_plugin_registry
 
     router = MessageRouter(
@@ -222,3 +222,40 @@ def test_message_router_plugin_path(
     process_once(router)
 
     assert responses == [("Test response", [None], None)]
+
+
+def test_plugin_manager_resolves_aliases(
+    clean_plugin_registry, mock_plugin, mock_console, mock_agent
+):
+    mock_plugin.triggers = ["yt", "youtube"]
+    clean_plugin_registry["yt"] = mock_plugin
+    mgr = PluginManager(console=mock_console, agent=mock_agent, debug=False)
+    mgr.plugins = clean_plugin_registry
+
+    assert mgr.resolve_name("YouTube") == "yt"
+    assert mgr.resolve_name("nope") is None
+    assert mgr.execute_plugin("youtube", "/youtube x", "u")[0] == "Test response"
+
+
+def test_message_router_survives_a_failing_item(mock_console, mock_agent):
+    """A dead worker thread would leave the bot running but silent."""
+    replies = queue.Queue()
+    mock_agent.llm.image_to_data_uri.side_effect = RuntimeError("[/b] bad image")
+    plugin_mgr = PluginManager(console=mock_console, agent=mock_agent, debug=False)
+
+    router = MessageRouter(
+        console=mock_console,
+        process_text_callback=lambda **kwargs: ("ok", []),
+        plugin_manager=plugin_mgr,
+        media_manager=MediaManager(console=mock_console, media_dir="/tmp"),
+        egest_callback=lambda message, media, aux: replies.put(message),
+        config={"thread_sleep": 0.01},
+        agent=mock_agent,
+        debug=False,
+    )
+    router.start()
+
+    router.ingest("look", "bob", media=["/nonexistent.png"])
+    assert "error occurred" in replies.get(timeout=5)
+    router.ingest("hello", "bob")
+    assert replies.get(timeout=5) == "ok"

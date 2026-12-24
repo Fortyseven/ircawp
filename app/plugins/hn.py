@@ -4,7 +4,7 @@ Hacker News Front Page
 
 import datetime
 from app.media_backends.MediaBackend import MediaBackend
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from .__PluginBase import PluginBase
 import feedparser
 
@@ -16,7 +16,7 @@ RSS_URL = "https://hnrss.org/frontpage"
 def hn(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     url = RSS_URL

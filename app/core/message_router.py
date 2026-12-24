@@ -57,7 +57,7 @@ class MessageRouter:
         plugin_manager: PluginManager,
         egest_callback: Callable,
         config: dict,
-        backend=None,
+        agent=None,
         debug: bool = True,
     ):
         """
@@ -70,7 +70,7 @@ class MessageRouter:
             plugin_manager: PluginManager instance for managing plugins
             egest_callback: Callback for sending responses to frontend
             config: Application configuration
-            backend: Backend instance for accessing utilities like image conversion
+            agent: Agent instance, used to encode images for the history
             debug: Whether to enable debug logging
         """
         self.console = console
@@ -79,7 +79,7 @@ class MessageRouter:
         self.plugin_manager = plugin_manager
         self.egest_callback = egest_callback
         self.config = config
-        self.backend = backend
+        self.agent = agent
         self.debug = debug
 
         self.queue: q.Queue = None
@@ -129,252 +129,274 @@ class MessageRouter:
         """
         Main queue processing loop.
 
-        Continuously processes messages from the queue and routes them
-        to appropriate handlers (plugins or text processing).
+        Nothing may escape this loop: if the thread dies, the process stays up
+        but the bot silently stops answering.
         """
-        global _plugin_context
-
         while True:
             time.sleep(self.thread_sleep)
 
-            if not self.queue.empty():
-                self.console.rule("[white on purple]START QUEUE ITEM PROCESSING")
+            if self.queue.empty():
+                continue
 
-                # Get message from queue
-                (
-                    message,
-                    username,
-                    incoming_media,
-                    thread_history,
-                    aux,
-                    user_id,
-                ) = self.queue.get()
-                message = message.strip()
+            item = self.queue.get()
+            try:
+                self._process_queue_item(item)
+            except Exception as e:
+                self._handle_item_failure(item, e)
 
-                # Handle ^ prefix: prepend last generated image to media list
-                if message and message[0] == "^":
-                    message = message[1:].strip()
+    def _handle_item_failure(self, item: tuple, error: Exception) -> None:
+        """Last-resort handling for an item that failed outside its own guards."""
+        _, _, incoming_media, _, aux, _ = item
+        try:
+            # markup=False: the error text may itself be what broke Rich markup
+            self.console.log(f"Unhandled queue item error: {error!r}", markup=False)
+            self.media_manager.cleanup_media_files(incoming_media or [])
+            self.egest_callback(
+                message="An error occurred processing your request.",
+                media=[None],
+                aux=aux,
+            )
+        except Exception as e:
+            print(f"Failed to report queue item error: {e!r}")
 
-                    # Check if last generated image exists
-                    from pathlib import Path
+    def _process_queue_item(self, item: tuple) -> None:
+        """Route one queued message to a plugin or the LLM and send the reply."""
+        global _plugin_context
 
-                    last_image_path = Path(LAST_GENERATED_IMAGE_PATH)
+        self.console.rule("[white on purple]START QUEUE ITEM PROCESSING")
 
-                    if last_image_path.is_file():
-                        # Prepend to media list (last image comes FIRST, user media AFTER)
-                        incoming_media = [str(last_image_path)] + (incoming_media or [])
+        (
+            message,
+            username,
+            incoming_media,
+            thread_history,
+            aux,
+            user_id,
+        ) = item
+        message = message.strip()
 
-                        if self.debug:
-                            self.console.log(
-                                "[cyan on black]^ prefix: prepending last generated image to media"
-                            )
-                    else:
-                        # Image doesn't exist - log warning but continue processing
-                        self.console.log(
-                            "[yellow on black]^ prefix detected but no last generated image found"
-                        )
+        # Handle ^ prefix: prepend last generated image to media list
+        if message and message[0] == "^":
+            message = message[1:].strip()
 
-                # Check if plugin will need the most recent response (before we clear history)
-                saved_most_recent_response = None
-                if message.startswith("/"):
-                    parts = message.split(" ", 1)
-                    if len(parts) > 1 and parts[1].strip() == "+":
-                        # Plugin wants to use most recent response - save it before clearing
-                        if _conversation_history:
-                            for msg in reversed(_conversation_history):
-                                if msg.get("role") == "assistant":
-                                    saved_most_recent_response = msg.get("content", "")
-                                    break
+            # Check if last generated image exists
+            from pathlib import Path
 
-                # Handle + prefix: continue previous conversation
-                continue_conversation = False
-                if message and message[0] == "+":
-                    message = message[1:].strip()
-                    continue_conversation = True
+            last_image_path = Path(LAST_GENERATED_IMAGE_PATH)
 
-                    if self.debug:
-                        self.console.log(
-                            f"[cyan on black]+ prefix: continuing conversation with "
-                            f"{len(_conversation_history)} prior messages"
-                        )
-                else:
-                    # Clear conversation when user doesn't use + (starting fresh)
-                    if _conversation_history:  # Only log if there was history
-                        if self.debug:
-                            self.console.log(
-                                f"[cyan on black]Starting fresh conversation "
-                                f"(cleared {len(_conversation_history)} prior messages)"
-                            )
-                        _conversation_history.clear()
-                    # Also clear plugin context on fresh session
-                    if _plugin_context:
-                        if self.debug:
-                            self.console.log(
-                                "[cyan on black]Cleared plugin context (fresh session)"
-                            )
-                        _plugin_context = None
-
-                # Auto-route bare URLs to the appropriate plugin
-                if not message.startswith("/"):
-                    bare_url = _is_bare_url(message)
-                    if bare_url:
-                        if _is_youtube_url(bare_url):
-                            message = f"/yt {bare_url}"
-                        else:
-                            message = f"/summarize {bare_url}"
-                        if self.debug:
-                            self.console.log(
-                                f"[cyan on black]Auto-routing bare URL to: {message.split()[0]}"
-                            )
+            if last_image_path.is_file():
+                # Prepend to media list (last image comes FIRST, user media AFTER)
+                incoming_media = [str(last_image_path)] + (incoming_media or [])
 
                 if self.debug:
                     self.console.log(
-                        "[white on purple]Dequeued message:\n",
-                        f"    [purple]|[/purple] '{message}'\n",
-                        f"    [purple]|[/purple] from user {user_id},\n",
-                        f"    [purple]|[/purple] with media {incoming_media},\n",
-                        f"    [purple]|[/purple] and aux {aux}",
+                        "[cyan on black]^ prefix: prepending last generated image to media"
                     )
-
-                # Convert incoming media to data URIs for conversation storage
-                user_media_data_uris = []
-                if incoming_media and self.backend:
-                    for media_path in incoming_media:
-                        data_uri = self.backend._image_to_data_uri(media_path)
-                        if data_uri:
-                            user_media_data_uris.append(data_uri)
-
-                inf_response: str = ""
-                outgoing_media_filename: Optional[str] = None
-                skip_imagegen = True
-
-                try:
-                    # Check if this is a plugin command
-                    if message.startswith("/"):
-                        plugin_name = message.split(" ")[0][1:]
-
-                        # Check if plugin arguments are just "+"
-                        # This means "use the most recent assistant response"
-                        parts = message.split(" ", 1)
-                        if len(parts) > 1 and parts[1].strip() == "+":
-                            # Use the saved response from before history was cleared
-                            if saved_most_recent_response:
-                                message = f"{parts[0]} {saved_most_recent_response}"
-
-                                if self.debug:
-                                    self.console.log(
-                                        "[cyan on black]Plugin + argument: using most recent assistant response"
-                                    )
-                            else:
-                                if self.debug:
-                                    self.console.log(
-                                        "[yellow on black]Plugin + argument used but no prior assistant response found"
-                                    )
-
-                        # Delegate to plugin processing callback
-                        (
-                            inf_response,
-                            outgoing_media_filename,
-                            skip_imagegen,
-                            plugin_meta,
-                        ) = self.plugin_manager.execute_plugin(
-                            plugin_name=plugin_name,
-                            message=message,
-                            user_id=user_id,
-                            media=incoming_media or [],
-                        )
-
-                        # Capture source_content from plugin metadata for follow-up queries
-                        if plugin_meta.get("source_content"):
-                            _plugin_context = {
-                                "source_content": plugin_meta["source_content"],
-                                "type": plugin_meta.get("source_type", "unknown"),
-                            }
-                            if self.debug:
-                                self.console.log(
-                                    f"[cyan on black]Captured plugin context "
-                                    f"({plugin_meta.get('source_type', 'unknown')}, "
-                                    f"{len(_plugin_context['source_content'])} chars)"
-                                )
-
-                        if self.debug:
-                            self.console.log(
-                                f"[white on green]Plugin returned {inf_response, outgoing_media_filename}."
-                            )
-
-                    # Otherwise, process as regular text message
-                    else:
-                        # NOTE: the text/LLM path uses the display name for
-                        # {username} prompt templating (runInference). The
-                        # stable user_id is reserved for the plugin path.
-                        inf_response, tool_images = self.process_text_callback(
-                            message=message,
-                            user_id=username,
-                            incoming_media=incoming_media,
-                            aux=aux,
-                        )
-
-                        # Use first tool-generated image if available
-                        outgoing_media_filename = (
-                            tool_images[0] if tool_images else None
-                        )
-
-                    if outgoing_media_filename and self.debug:
-                        self.console.log(
-                            f"[yellow]Media filename: {outgoing_media_filename}"
-                        )
-
-                except Exception as e:
-                    self.console.log(f"[red]Error processing message: {e}")
-                    inf_response = "An error occurred processing your request."
-                    outgoing_media_filename = None
-
-                finally:
-                    # Clean up incoming media files - they are no longer needed
-                    self.media_manager.cleanup_media_files(incoming_media)
-
-                # Always store conversation turn (fresh start or continuation)
-                # Store user message
-                user_msg = {"role": "user", "content": message}
-                if user_media_data_uris:
-                    user_msg["media_data_uris"] = user_media_data_uris
-                _conversation_history.append(user_msg)
-
-                # Store assistant response
-                _conversation_history.append(
-                    {"role": "assistant", "content": inf_response}
+            else:
+                # Image doesn't exist - log warning but continue processing
+                self.console.log(
+                    "[yellow on black]^ prefix detected but no last generated image found"
                 )
 
+        # Check if plugin will need the most recent response (before we clear history)
+        saved_most_recent_response = None
+        if message.startswith("/"):
+            parts = message.split(" ", 1)
+            if len(parts) > 1 and parts[1].strip() == "+":
+                # Plugin wants to use most recent response - save it before clearing
+                if _conversation_history:
+                    for msg in reversed(_conversation_history):
+                        if msg.get("role") == "assistant":
+                            saved_most_recent_response = msg.get("content", "")
+                            break
+
+        # Handle + prefix: continue previous conversation
+        continue_conversation = False
+        if message and message[0] == "+":
+            message = message[1:].strip()
+            continue_conversation = True
+
+            if self.debug:
+                self.console.log(
+                    f"[cyan on black]+ prefix: continuing conversation with "
+                    f"{len(_conversation_history)} prior messages"
+                )
+        else:
+            # Clear conversation when user doesn't use + (starting fresh)
+            if _conversation_history:  # Only log if there was history
                 if self.debug:
-                    conv_type = (
-                        "continuing" if continue_conversation else "starting new"
-                    )
                     self.console.log(
-                        f"[cyan on black]Stored conversation turn ({conv_type}). "
-                        f"History now has {len(_conversation_history)} messages"
+                        f"[cyan on black]Starting fresh conversation "
+                        f"(cleared {len(_conversation_history)} prior messages)"
+                    )
+                _conversation_history.clear()
+            # Also clear plugin context on fresh session
+            if _plugin_context:
+                if self.debug:
+                    self.console.log(
+                        "[cyan on black]Cleared plugin context (fresh session)"
+                    )
+                _plugin_context = None
+
+        # Auto-route bare URLs to the appropriate plugin
+        if not message.startswith("/"):
+            bare_url = _is_bare_url(message)
+            if bare_url:
+                if _is_youtube_url(bare_url):
+                    message = f"/yt {bare_url}"
+                else:
+                    message = f"/summarize {bare_url}"
+                if self.debug:
+                    self.console.log(
+                        f"[cyan on black]Auto-routing bare URL to: {message.split()[0]}"
                     )
 
-                # Always attempt to egest; protect the queue thread from frontend errors
-                try:
-                    self.egest_callback(
-                        message=inf_response,
-                        media=[outgoing_media_filename]
-                        if outgoing_media_filename
-                        else [None],
-                        aux=aux,
-                    )
-                except Exception as e:
-                    # egestMessage already handles errors, but double-guard here
-                    try:
-                        self.console.log(f"[red on white]Unhandled egest error: {e}")
-                    except Exception:
-                        pass
+        if self.debug:
+            self.console.log(
+                "[white on purple]Dequeued message:\n",
+                f"    [purple]|[/purple] '{message}'\n",
+                f"    [purple]|[/purple] from user {user_id},\n",
+                f"    [purple]|[/purple] with media {incoming_media},\n",
+                f"    [purple]|[/purple] and aux {aux}",
+            )
+
+        # Convert incoming media to data URIs for conversation storage
+        user_media_data_uris = []
+        if incoming_media and self.agent:
+            for media_path in incoming_media:
+                data_uri = self.agent.llm.image_to_data_uri(media_path)
+                if data_uri:
+                    user_media_data_uris.append(data_uri)
+
+        inf_response: str = ""
+        outgoing_media_filename: Optional[str] = None
+        skip_imagegen = True
+
+        try:
+            # Check if this is a plugin command
+            if message.startswith("/"):
+                plugin_name = message.split(" ")[0][1:]
+
+                # Check if plugin arguments are just "+"
+                # This means "use the most recent assistant response"
+                parts = message.split(" ", 1)
+                if len(parts) > 1 and parts[1].strip() == "+":
+                    # Use the saved response from before history was cleared
+                    if saved_most_recent_response:
+                        message = f"{parts[0]} {saved_most_recent_response}"
+
+                        if self.debug:
+                            self.console.log(
+                                "[cyan on black]Plugin + argument: using most recent assistant response"
+                            )
+                    else:
+                        if self.debug:
+                            self.console.log(
+                                "[yellow on black]Plugin + argument used but no prior assistant response found"
+                            )
+
+                # Delegate to plugin processing callback
+                (
+                    inf_response,
+                    outgoing_media_filename,
+                    skip_imagegen,
+                    plugin_meta,
+                ) = self.plugin_manager.execute_plugin(
+                    plugin_name=plugin_name,
+                    message=message,
+                    user_id=user_id,
+                    media=incoming_media or [],
+                )
+
+                # Capture source_content from plugin metadata for follow-up queries
+                if plugin_meta.get("source_content"):
+                    _plugin_context = {
+                        "source_content": plugin_meta["source_content"],
+                        "type": plugin_meta.get("source_type", "unknown"),
+                    }
+                    if self.debug:
+                        self.console.log(
+                            f"[cyan on black]Captured plugin context "
+                            f"({plugin_meta.get('source_type', 'unknown')}, "
+                            f"{len(_plugin_context['source_content'])} chars)"
+                        )
 
                 if self.debug:
                     self.console.log(
-                        "[white on purple]egested response:\n",
-                        f"    [purple]|[/purple] '{inf_response}'\n",
-                        f"    [purple]|[/purple] with media '{outgoing_media_filename}'",
+                        f"[white on green]Plugin returned {inf_response, outgoing_media_filename}."
                     )
 
-                self.console.rule("[white on purple]END QUEUE ITEM PROCESSING")
+            # Otherwise, process as regular text message
+            else:
+                inf_response, tool_images = self.process_text_callback(
+                    message=message,
+                    username=username,
+                    user_id=user_id,
+                    incoming_media=incoming_media,
+                    aux=aux,
+                )
+
+                # Use first tool-generated image if available
+                outgoing_media_filename = (
+                    tool_images[0] if tool_images else None
+                )
+
+            if outgoing_media_filename and self.debug:
+                self.console.log(
+                    f"[yellow]Media filename: {outgoing_media_filename}"
+                )
+
+        except Exception as e:
+            self.console.log(f"[red]Error processing message: {e}")
+            inf_response = "An error occurred processing your request."
+            outgoing_media_filename = None
+
+        finally:
+            # Clean up incoming media files - they are no longer needed
+            self.media_manager.cleanup_media_files(incoming_media)
+
+        # Always store conversation turn (fresh start or continuation)
+        # Store user message
+        user_msg = {"role": "user", "content": message}
+        if user_media_data_uris:
+            user_msg["media_data_uris"] = user_media_data_uris
+        _conversation_history.append(user_msg)
+
+        # Store assistant response
+        _conversation_history.append(
+            {"role": "assistant", "content": inf_response}
+        )
+
+        if self.debug:
+            conv_type = (
+                "continuing" if continue_conversation else "starting new"
+            )
+            self.console.log(
+                f"[cyan on black]Stored conversation turn ({conv_type}). "
+                f"History now has {len(_conversation_history)} messages"
+            )
+
+        # Always attempt to egest; protect the queue thread from frontend errors
+        try:
+            self.egest_callback(
+                message=inf_response,
+                media=[outgoing_media_filename]
+                if outgoing_media_filename
+                else [None],
+                aux=aux,
+            )
+        except Exception as e:
+            # egestMessage already handles errors, but double-guard here
+            try:
+                self.console.log(f"[red on white]Unhandled egest error: {e}")
+            except Exception:
+                pass
+
+        if self.debug:
+            self.console.log(
+                "[white on purple]egested response:\n",
+                f"    [purple]|[/purple] '{inf_response}'\n",
+                f"    [purple]|[/purple] with media '{outgoing_media_filename}'",
+            )
+
+        self.console.rule("[white on purple]END QUEUE ITEM PROCESSING")

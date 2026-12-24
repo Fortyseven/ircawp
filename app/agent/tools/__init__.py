@@ -1,7 +1,7 @@
 """
-Tools module for LLM backend function calling.
+Tools the agent can call.
 
-Tools can be used to extend LLM capabilities by providing access to external
+Tools can be used to extend the agent's capabilities by providing access to external
 functions, APIs, or data sources. Each tool is a separate submodule with a
 common interface. Supports both class-based and decorator-based (@tool) tools.
 """
@@ -37,7 +37,7 @@ def discover_tools():
         if tool_file.exists():
             try:
                 # Import the tool module
-                module_name = f"app.backends.tools.{subdir.name}.tool"
+                module_name = f"app.agent.tools.{subdir.name}.tool"
                 module = importlib.import_module(module_name)
 
                 # Find all ToolBase subclasses and @tool decorated functions

@@ -3,7 +3,7 @@ Per-user key/value store backed by SQLite.
 
 Persistent, cross-service access to per-user data (preferences, saved
 locations, etc.). Any part of the app can read/write via the UserStore
-instance held on Ircawp (reachable from plugins as backend.parent.user_store).
+instance held on Ircawp (reachable from plugins as agent.parent.user_store).
 
 Keys are namespaced strings owned by the calling feature, e.g.
 "globals.location" or "img.style", so each feature can own its prefix.

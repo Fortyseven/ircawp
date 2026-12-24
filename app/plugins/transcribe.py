@@ -2,7 +2,7 @@
 Transcribes text on a provided image.
 """
 
-from app.backends.Ircawp_Backend import Ircawp_Backend
+from app.agent import Agent
 from app.media_backends.MediaBackend import MediaBackend
 from .__PluginBase import PluginBase
 from pydantic import BaseModel, Field
@@ -38,7 +38,7 @@ class TranscriptionResponse(BaseModel):
 def transcribe(
     prompt: str,
     media: list,
-    backend: Ircawp_Backend,
+    agent: Agent,
     media_backend: MediaBackend = None,
 ) -> tuple[str, str, bool]:
     sysprompt = SYSTEM_PROMPT.format(
@@ -46,14 +46,13 @@ def transcribe(
         if prompt
         else ""
     )
-    backend.console.log(
+    agent.console.log(
         "[black on green]= Transcribe plugin system prompt: ", sysprompt
     )
-    inf_response, _ = backend.runInference(
+    inf_response = agent.complete(
         system_prompt=sysprompt,
         temperature=0.2,
         media=media,
-        use_tools=False,
     )
 
     return (f"```{inf_response}```", "", DISABLE_IMAGEGEN, {})
