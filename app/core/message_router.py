@@ -249,11 +249,11 @@ class MessageRouter:
         if not message.startswith("/"):
             bare_url = _is_bare_url(message)
             if bare_url:
-                if _is_youtube_url(bare_url):
-                    message = f"/yt {bare_url}"
-                else:
-                    message = f"/summarize {bare_url}"
-                if self.debug:
+                command = "yt" if _is_youtube_url(bare_url) else "summarize"
+                # If that plugin is blacklisted, the agent gets the link instead
+                if self.plugin_manager.has_plugin(command):
+                    message = f"/{command} {bare_url}"
+                if self.debug and message.startswith("/"):
                     self.console.log(
                         f"[cyan on black]Auto-routing bare URL to: {message.split()[0]}"
                     )

@@ -260,3 +260,54 @@ def test_last_image_prefix_works_repeatedly(tmp_path, mock_console, monkeypatch)
     ] * 2
     assert last_image.exists()
     assert not any(Path(path).exists() for _, _, path in seen)  # copies are cleaned up
+
+
+# Plugin blacklist ---------------------------------------------------
+
+
+@pytest.fixture
+def blacklisted_manager(clean_plugin_registry, mock_console, mock_agent):
+    """Real plugins, loaded with a blacklist that includes a typo."""
+    mock_agent.config = {
+        "llm": {"plugin_blacklist": ["/Summarize", "help", "nwes"]}
+    }
+    manager = PluginManager(console=mock_console, agent=mock_agent, debug=False)
+    manager.load_plugins()
+    return manager
+
+
+def test_blacklisted_plugins_are_not_loaded(blacklisted_manager, mock_console):
+    for command in ("summarize", "help", "?"):  # "?" is an alias of help
+        assert not blacklisted_manager.has_plugin(command)
+    assert blacklisted_manager.has_plugin("8ball")
+    assert "no plugin named 'nwes'" in mock_console.get_output()
+
+
+@pytest.mark.parametrize(
+    "url, goes_to_agent",
+    [("https://example.com", True), ("https://youtu.be/dQw4w9WgXcQ", False)],
+)
+def test_bare_link_goes_to_agent_if_its_plugin_is_blacklisted(
+    blacklisted_manager, mock_console, tmp_path, monkeypatch, url, goes_to_agent
+):
+    to_agent, to_plugin = [], []
+    monkeypatch.setattr(
+        blacklisted_manager,
+        "execute_plugin",
+        lambda **kwargs: to_plugin.append(kwargs["message"]) or ("ok", None, True, {}),
+    )
+    router = MessageRouter(
+        console=mock_console,
+        process_text_callback=lambda **kwargs: (
+            to_agent.append(kwargs["message"]) or "ok",
+            [],
+        ),
+        plugin_manager=blacklisted_manager,
+        media_manager=MediaManager(console=mock_console, media_dir=str(tmp_path)),
+        egest_callback=lambda **kwargs: None,
+        config={},
+    )
+    router._process_queue_item((url, "Ann", [], None, None, "U1"))
+
+    assert to_agent == ([url] if goes_to_agent else [])
+    assert to_plugin == ([] if goes_to_agent else [f"/yt {url}"])

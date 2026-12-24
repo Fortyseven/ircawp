@@ -161,7 +161,8 @@ plugin = PluginBase(name="Mine", description="Shown in /help", triggers=["mine"]
 - **For per-user data**, add a `user_id` parameter; it's passed only if you declare it. The store
   is `agent.parent.user_store`. `agent.parent` is `None` when run from `cli.py`.
 - **For `--flags`**, use `app/lib/args.py`.
-- **To disable a plugin**, move it to `app/plugins/disabled/`.
+- **To disable a plugin**, add its filename to `llm.plugin_blacklist`, or move it to `app/plugins/disabled/`.
+  This doesn't affect the agent's tools: without `/img`, people can still ask for a picture in chat.
 
 ## The agent
 
@@ -240,7 +241,7 @@ file named by `creds_file`. Both are ignored by git; `setup.sh` creates them fro
 | `openai.*`                                                   | LLM URL, key, model, temperature                               |
 | `openai.max_turns`, `openai.max_seconds`                     | Agent limits per message (defaults 6 and 300)                  |
 | `llm.system_prompt`, `llm.system_prompt_neutral`             | Prompts; support `{username}`, `{current_datetime}`, `{today}` |
-| `llm.plugin_blacklist`                                       | Plugins not registered as native slash commands                |
+| `llm.plugin_blacklist`                                       | Plugins to leave out, by filename (e.g. `[img, news]`)         |
 | `imagegen.backend`, `.backend_edits`, `.media_server_url`    | Image models and server; omit `backend` to disable             |
 | `openai.request_timeout`, `imagegen.request_timeout`         | Seconds to wait for a response (defaults 600 and 900)          |
 | `search.searxng_url`                                         | Optional SearXNG server to search first; needs `json` format     |
@@ -279,7 +280,6 @@ Verified against the code in December 2026. Remove entries as they're fixed.
   and the search fails. SearXNG queries many more engines, so it should do better.
 - **Slack thread history isn't implemented.** `ThreadManager` is a stub, so a message in a
   thread doesn't bring the rest of the thread with it.
-- **`plugin_blacklist` doesn't block `@bot /command`**, only native slash commands.
 - **TLS certificates aren't verified** for LLM or media-server requests. This is deliberate for
   self-signed home servers, but unsafe over untrusted networks.
 

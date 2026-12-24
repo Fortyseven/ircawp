@@ -29,8 +29,9 @@ class PluginManager:
         self.plugins: Dict = {}
 
     def load_plugins(self) -> None:
-        """Load all available plugins."""
-        plugins.load(self.console)
+        """Load all available plugins, except those in `llm.plugin_blacklist`."""
+        llm_config = self.agent.config.get("llm") or {}
+        plugins.load(self.console, llm_config.get("plugin_blacklist"))
         self.plugins = PLUGINS
         self.console.log(f"[green]Loaded {len(self.plugins)} plugins")
 

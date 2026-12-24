@@ -55,10 +55,7 @@ class Slack(Ircawp_Frontend):
         self.bot_user_id = self.bolt.client.auth_test()["user_id"]
         self.console.log(f"[black on light_salmon3]Bot user id: {self.bot_user_id}")
 
-        # Register dynamic slash commands for plugins (except blacklisted)
-        blacklist = set(self.config.get("llm", {}).get("plugin_blacklist", []))
-        self.console.log(f"[black on light_salmon3]Plugin blacklist: {blacklist}")
-
+        # Register dynamic slash commands for plugins
         def make_plugin_handler(plugin_name):
             def handler(ack, respond, command):
                 ack()
@@ -101,9 +98,6 @@ class Slack(Ircawp_Frontend):
             return handler
 
         for plugin_name in PLUGINS:
-            if plugin_name in blacklist:
-                self.console.log(f"[yellow]Skipping blacklisted plugin: /{plugin_name}")
-                continue
             slack_command = f"/{plugin_name}"
             self.console.log(f"[green]Registering Slack command: {slack_command}")
             self.bolt.command(slack_command)(make_plugin_handler(plugin_name))

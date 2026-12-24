@@ -42,14 +42,24 @@ def validatePlugin(plug, mod_name, console):
         PLUGINS[mod_name] = PLUGINS[mod_name].plugin
 
 
-def load(console):
+def load(console, blacklist=()):
+    """Register every plugin except those named in `blacklist` (filenames)."""
     # load core plugins
     console.rule()
     console.log("- [white on green]Setting up plugins")
 
     discovered_plugins = _discover_plugins()
 
+    blocked = {str(name).lower().lstrip("/") for name in blacklist or ()}
+    for name in sorted(blocked.difference(discovered_plugins)):
+        # Otherwise a typo leaves the plugin enabled without anyone noticing
+        console.log(f"[red]plugin_blacklist: there is no plugin named '{name}'")
+
     for plugin in discovered_plugins:
+        if plugin in blocked:
+            console.log("[yellow]- Skipping blacklisted plugin: ", plugin)
+            continue
+
         console.log("[white on green]+ Registering plugin: ", plugin)
 
         PLUGINS[plugin] = importlib.import_module(
