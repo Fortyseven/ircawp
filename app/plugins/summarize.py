@@ -97,7 +97,13 @@ def summarize(
 
     # skip_imagegen = True
 
+    if "://" not in url:
+        url = f"https://{url}"
+
     text = fetchHtml(url, text_only=True, use_js=True)
+    if isinstance(text, tuple):
+        # fetchHtml returns its error as a tuple
+        return text[0], "", True, {}
 
     summary = agent.complete(
         system_prompt=sprompt, prompt=text

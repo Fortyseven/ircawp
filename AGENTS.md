@@ -35,7 +35,6 @@ Ircawp (coordinator)
   ├── MessageRouter      — queue, dispatch, thread management
   ├── PluginManager      — plugin discovery & execution
   ├── MediaManager       — media file lifecycle
-  ├── URLExtractor       — URL extraction & content fetching
   ├── Agent              — agent loop (AgentAImee), tools, LLM access
   ├── Frontend (Slack)   — Slack event handling
   └── MediaBackend       — HTTP client → media-server
@@ -119,7 +118,7 @@ See `app/agent/tools/README.md` for full docs.
 2. `Ircawp.ingestMessage()` → `MessageRouter.ingest()` (queued)
 3. `MessageRouter._message_queue_loop()` processes:
     - Plugin command? → `PluginManager.execute_plugin()`
-    - Text message → `URLExtractor.augment()` → `Agent.respond()` (agent loop with tools)
+    - Text message → `Agent.respond()` (agent loop with tools)
 4. `MediaManager.cleanup_media_files()`
 5. `Ircawp._egest_message()` → `Frontend.egestEvent()` → user sees response
 

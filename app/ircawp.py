@@ -2,12 +2,12 @@ import argparse
 import importlib
 import os
 
-from rich import console as rich_console
 from rich.traceback import install
 from app.agent import Agent
+from app.lib.console import SafeConsole
 from app.lib.prefs import user_profile
 from app.lib.thread_history import ThreadManager
-from app.core import MessageRouter, PluginManager, MediaManager, URLExtractor, UserStore
+from app.core import MessageRouter, PluginManager, MediaManager, UserStore
 from app.core.message_router import _conversation_history
 from app.core import message_router  # Access _plugin_context via module to avoid import staleness
 
@@ -41,7 +41,7 @@ class Ircawp:
         Args:
             config: Application configuration dictionary
         """
-        self.console = rich_console.Console()
+        self.console = SafeConsole()
         self.console.log(BANNER)
 
         self.config = config
@@ -68,8 +68,6 @@ class Ircawp:
             console=self.console,
             media_dir=self.config.get("media_dir", "/tmp/ircawp_media"),
         )
-
-        self.url_extractor = URLExtractor(console=self.console)
 
         self.plugin_manager = PluginManager(
             console=self.console,
@@ -241,9 +239,6 @@ class Ircawp:
         Returns:
             tuple[str, list[str]]: (response_text, tool_generated_image_paths)
         """
-        # Augment message with URL content if URL is present
-        message = self.url_extractor.augment_message_with_url(message)
-
         if incoming_media is None:
             incoming_media = []
 
@@ -290,6 +285,7 @@ class Ircawp:
         return self.agent.respond(
             message,
             username=username,
+            user_id=user_id,
             profile=user_profile(self.user_store, user_id),
             media=incoming_media,
             history=conversation_hist,

@@ -30,7 +30,7 @@ class FakeTools:
             }
         ]
 
-    def execute_tool(self, name, args):
+    def execute_tool(self, name, args, user_id=""):
         return self.run(**args)
 
 

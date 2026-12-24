@@ -4,7 +4,6 @@ import pytest
 from app.core.message_router import MessageRouter
 from app.core.plugin_manager import PluginManager
 from app.core.media_manager import MediaManager
-from app.core.url_extractor import URLExtractor
 
 pytestmark = pytest.mark.unit
 
@@ -50,34 +49,6 @@ def process_once(router: MessageRouter):
         media=[outgoing_media_filename] if outgoing_media_filename else [None],
         aux=aux,
     )
-
-
-# URLExtractor -------------------------------------------------------
-
-
-def test_url_extractor_basic(mock_console):
-    extractor = URLExtractor(console=mock_console)
-    url = extractor.extract_url("see https://example.com please")
-    assert url == "https://example.com"
-
-
-def test_url_extractor_trailing_punct(mock_console):
-    extractor = URLExtractor(console=mock_console)
-    url = extractor.extract_url("check https://example.com/test?x=1,")
-    assert url == "https://example.com/test?x=1"
-
-
-def test_url_extractor_augment(monkeypatch, mock_console):
-    extractor = URLExtractor(console=mock_console)
-
-    def fake_fetch(url, text_only=True, use_js=True):
-        assert url == "https://example.com"
-        return "PAGE CONTENT"
-
-    monkeypatch.setattr("app.lib.network.fetchHtml", fake_fetch, raising=True)
-    msg = extractor.augment_message_with_url("hello https://example.com world")
-    assert "PAGE CONTENT" in msg
-    assert "hello https://example.com world" in msg
 
 
 # MediaManager -------------------------------------------------------

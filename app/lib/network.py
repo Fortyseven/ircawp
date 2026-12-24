@@ -3,11 +3,24 @@ import requests
 from . import cache
 import hashlib
 
+from .public_web import BlockedAddress, FetchError, check_public_url, public_only_proxy
+
 DEBUG = False
 DEFAULT_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0"
 
 
 def fetchHtmlWithJs(url, timeout=12, headers=None):
+    """
+    Render a page in a headless browser and return its HTML.
+
+    Returns an (error, "", True) tuple on failure. Pages on private addresses are
+    refused, because users choose these URLs.
+    """
+    try:
+        check_public_url(url)
+    except (BlockedAddress, FetchError) as e:
+        return f"Error fetching URL with JS: {e}", "", True
+
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -20,11 +33,13 @@ def fetchHtmlWithJs(url, timeout=12, headers=None):
     try:
         if DEBUG:
             print(f"[fetchHtmlWithJs] fetching URL with JS: {url}")
-        with sync_playwright() as p:
+        with public_only_proxy() as proxy, sync_playwright() as p:
             # Launch headless (necessary for servers without X11/display)
             # Use stealth measures to avoid bot detection
             browser = p.chromium.launch(
                 headless=True,
+                # Playwright sends loopback addresses through the proxy as well
+                proxy={"server": proxy},
                 args=[
                     "--disable-dev-shm-usage",
                     "--no-first-run",

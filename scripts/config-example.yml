@@ -14,6 +14,9 @@ openai:
 #     # backend_edits: flux2klein # use a different model for edits
 #     media_server_url: http://localhost:8100
 #     # request_timeout: 900
+# Web search works without setup. To use your own SearXNG server first, enable its json format and set:
+# search:
+#     searxng_url: http://localhost:8080
 thread_sleep: 0.25
 # Per-user preferences are stored in <data_dir>/ircawp.db
 data_dir: data

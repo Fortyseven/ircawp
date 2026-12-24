@@ -114,6 +114,21 @@ Create `__init__.py` in your tool directory:
 
 Tools are automatically discovered on import. No registration needed!
 
+### Optional requirements and the asking user
+
+With the `@tool` decorator:
+
+```python
+@tool(
+    name="my_tool",
+    description="...",
+    # Checked at startup; the model isn't offered the tool if this is false
+    requires=lambda agent, media_backend: media_backend is not None,
+)
+def my_tool(text: str, media_backend=None, user_id: str = "") -> str:
+    # user_id is supplied by the bot, never by the model
+```
+
 ## Disabling a Tool
 
 Prefix its directory name with `_`, or move it to `_disabled/`.

@@ -52,6 +52,8 @@ CASES = [
     ("How old was Ada Lovelace when she died? Look up her dates.", {"wikipedia"}, r"\b36\b|thirty-six"),
     ("Look up the height of the Eiffel Tower in metres, then tell me how many 1.8 m people stacked up that is.", {"wikipedia"}, r"1[678]\d"),
     ("Look up 'Florbnax Quintessible' on Wikipedia.", {"wikipedia"}, r"(?i)no |not|n't|nothing|zero|nada"),
+    ("What does https://example.com say the domain is for?", {"web_fetch"}, r"(?i)example|documentation"),
+    ("Search the web: what is the latest stable version of Python?", {"web_search"}, r"3\.1\d"),
     ("Hey, how's it going?", NONE, None),
     ("Write me a two-line poem about a broken printer.", NONE, None),
     ("Rephrase this to sound polite: get out of my chair", NONE, None),

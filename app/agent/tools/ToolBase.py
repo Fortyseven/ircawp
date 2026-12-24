@@ -45,6 +45,7 @@ class ToolBase(ABC):
     # Tool metadata (override in subclasses)
     name: str = "base_tool"
     description: str = "Base tool class"
+    wants_user_id: bool = False  # Whether execute() takes the asking user's ID
     expertise_areas: List[str] = []  # Areas of expertise for this tool
 
     def __init__(self, agent=None, frontend=None, media_backend=None, console=None):
@@ -154,6 +155,8 @@ class DecoratedTool(ToolBase):
         self.description = description or (func.__doc__ or "").strip()
         self.args_schema = args_schema
         self.expertise_areas = expertise_areas or []
+        # ToolManager supplies the asking user's ID to tools that declare it
+        self.wants_user_id = "user_id" in inspect.signature(func).parameters
 
         # Generate schema from function signature
         self._generate_schema()
@@ -171,7 +174,7 @@ class DecoratedTool(ToolBase):
 
         for param_name, param in sig.parameters.items():
             # Skip injected parameters
-            if param_name in ("agent", "media_backend", "console"):
+            if param_name in ("agent", "media_backend", "console", "user_id"):
                 continue
 
             param_type = type_hints.get(param_name, str)
@@ -280,6 +283,7 @@ def tool(
     description: str | None = None,
     args_schema: type[BaseModel] | None = None,
     expertise_areas: List[str] | None = None,
+    requires: Callable[[Any, Any], bool] | None = None,
 ):
     """
     Decorator to create a tool from a function.
@@ -322,6 +326,8 @@ def tool(
         description: Override the function docstring
         args_schema: Pydantic model for input validation
         expertise_areas: List of areas this tool has expertise in
+        requires: Called with (agent, media_backend) at startup; the tool is only
+            offered to the model if it returns True
 
     Returns:
         Decorated function that can be used as a tool
@@ -343,6 +349,7 @@ def tool(
 
         # Store metadata on the factory
         tool_factory._is_tool = True
+        tool_factory._requires = requires
         tool_factory._tool_name = name or func.__name__
         tool_factory._tool_func = func
 

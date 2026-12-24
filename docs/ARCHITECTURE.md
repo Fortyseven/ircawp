@@ -16,9 +16,7 @@ LLM inference and image generation happen on other servers, reached over HTTP.
              ▲         (wiring)        │
              │                         ├─ "/cmd ..."  ─► PluginManager ─► plugin
              │                         │                                   │
-             │                         └─ other text ─► URLExtractor       │
-             │                                              ▼              ▼
-             │                                            Agent ◄──────────┤
+             │                         └─ other text ─────► Agent ◄────────┤
              │                                           │     │           │
              │                                         tools   │           ▼
              │                                                 │      MediaBackend
@@ -41,7 +39,8 @@ LLM inference and image generation happen on other servers, reached over HTTP.
 | Change LLM request parameters                     | `LLMClient.chat` in `app/agent/llm_client.py`                       |
 | Change the agent's limits or loop                 | `_RunClient` and `Agent` in `app/agent/agent.py`                    |
 | Change Slack mentions, uploads or formatting      | `app/frontends/slack.py`                                            |
-| Change how web pages are fetched or cleaned       | `app/lib/network.py`, `app/lib/reduce.py`                           |
+| Change how the agent reads or searches the web    | `app/agent/tools/web_fetch/`, `app/agent/tools/web_search/`         |
+| Change how pages are fetched, or which are blocked | `app/lib/public_web.py`, `app/lib/network.py`                      |
 | Change `/img` behavior                            | `app/plugins/img.py` (flags), `app/plugins/_img_utils/` (work)      |
 | Change image prompt refinement                    | `refinePrompt` in `app/lib/llm_helpers.py`                          |
 | Change calls to the image server                  | `app/media_backends/MediaBackend.py`                                |
@@ -62,7 +61,6 @@ constructors and don't import `Ircawp`, which is what lets tests swap in mocks.
 | --------------- | ------------------------------------ | ------------------------------------------------------------ |
 | `MessageRouter` | `app/core/message_router.py`         | Queue, worker thread, prefixes, conversation state, dispatch |
 | `PluginManager` | `app/core/plugin_manager.py`         | Finds and runs plugins                                       |
-| `URLExtractor`  | `app/core/url_extractor.py`          | Prepends the content of the first URL in a message           |
 | `MediaManager`  | `app/core/media_manager.py`          | Deletes incoming attachments after processing                |
 | `UserStore`     | `app/core/user_store.py`             | Per-user key/value data in SQLite                            |
 | `Slack`         | `app/frontends/slack.py`             | Slack events in, Slack blocks and files out                  |
@@ -86,8 +84,8 @@ For `@bot some text` in Slack:
 5. **Dispatch:**
     - Starts with `/`: `PluginManager.execute_plugin`. Unknown commands return "not found"; they
       never fall through to the LLM.
-    - Otherwise: `Ircawp._process_text_message` adds URL content and history, then calls
-      `Agent.respond`.
+    - Otherwise: `Ircawp._process_text_message` adds history, then calls `Agent.respond`.
+      Links in the message are only read if the model calls `web_fetch`.
 6. **Incoming attachments are deleted.** A plugin that needs one later must copy it.
 7. **The turn is stored** as conversation history, for plugins as well as LLM replies.
 8. **`Ircawp._egest_message`** truncates to `max_egest_length` and calls `Slack.egestEvent`.
@@ -183,7 +181,18 @@ model has to answer.
 
 The system prompt includes the sender's saved settings, currently the location set with
 `/weather --set-default <place>`. To share another setting, add it to `AGENT_VISIBLE_PREFS` in
-`app/lib/prefs.py`. `!` leaves them out. Replies go to a shared channel, so don't add anything private.
+`app/lib/prefs.py`. The `save_location` tool changes the same setting when someone asks in chat. `!` leaves them out. Replies go to a shared channel, so don't add anything private.
+
+### Reading the web
+
+Users and web pages choose these URLs, and the bot sits inside your network. Fetch them only with
+`fetch_text` in `app/lib/public_web.py`, or `fetchHtmlWithJs` for pages that need JavaScript. Both refuse
+private addresses on every connection, including redirects. Plain `fetchHtml` doesn't, so use it only
+for fixed addresses such as an API.
+
+`web_search` tries each engine in `app/agent/tools/web_search/engines.py` until one gives results: SearXNG
+if configured, then DuckDuckGo, Bing and Mojeek. The last three are parsed from HTML, so expect to fix a
+parser when a site changes. The log says when an engine was passed over and why.
 
 ### Tools
 
@@ -191,6 +200,9 @@ Each `app/agent/tools/<name>/tool.py` is loaded at startup, unless the directory
 `_`, which is how to disable one. Define a `ToolBase` subclass or use the `@tool` decorator. See the
 [tools guide](../app/agent/tools/README.md).
 
+- **Tools that need setup** pass `requires=` to `@tool`, and aren't offered to the model without it:
+  `create_image` needs a media-server, `save_location` a user store.
+- **For per-user data**, add a `user_id` parameter. The bot fills it in; the model can't.
 - **Treat arguments as hostile.** Anyone in the channel can influence them, and so can any web page the
   bot reads. Never pass them to a shell or `eval`; use `app/lib/safe_exec.py`.
 - **Return errors as text** starting with "Error", so the model can correct itself or tell the user.
@@ -230,6 +242,7 @@ file named by `creds_file`. Both are ignored by git; `setup.sh` creates them fro
 | `llm.plugin_blacklist`                                       | Plugins not registered as native slash commands                |
 | `imagegen.backend`, `.backend_edits`, `.media_server_url`    | Image models and server; omit `backend` to disable             |
 | `openai.request_timeout`, `imagegen.request_timeout`         | Seconds to wait for a response (defaults 600 and 900)          |
+| `search.searxng_url`                                         | Optional SearXNG server to search first; needs `json` format     |
 | `weather.*`, `youtube.*`                                     | Plugin settings                                                |
 | `data_dir`, `creds_file`, `max_egest_length`, `thread_sleep` | Runtime settings                                               |
 
@@ -245,6 +258,9 @@ reply; nothing else looks inside it.
 
 ## Error handling
 
+`console` is a `SafeConsole`, which logs text as is if it isn't valid Rich markup. Use it instead of
+`Console` for anything that may log user or model text.
+
 The worker thread is the bot. If it dies, the process stays up but stops answering, so:
 
 - Plugin, inference and delivery errors are caught and turned into a message for the user.
@@ -257,13 +273,12 @@ The worker thread is the bot. If it dies, the process stays up but stops answeri
 
 Verified against the code in December 2026. Remove entries as they're fixed.
 
+- **Keyless web search is patchy.** DuckDuckGo refuses requests from Python, and Mojeek rate-limits quickly,
+  so most searches rely on Bing. Bing sometimes returns unrelated pages; those are detected and dropped,
+  and the search fails. SearXNG queries many more engines, so it should do better.
 - **Slack thread history isn't implemented.** `ThreadManager` is a stub, so a message in a
   thread doesn't bring the rest of the thread with it.
 - **`plugin_blacklist` doesn't block `@bot /command`**, only native slash commands.
-- **`^` works once per image.** The router deletes incoming attachments after use, and `^` adds the
-  saved image itself to that list. `/img --andthen` then has nothing to work from either.
-- **Text that looks like Rich markup fails**, such as `[/b]`. Messages are logged with markup enabled,
-  which raises an error, so the user gets a generic failure.
 - **TLS certificates aren't verified** for LLM or media-server requests. This is deliberate for
   self-signed home servers, but unsafe over untrusted networks.
 

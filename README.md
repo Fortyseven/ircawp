@@ -270,10 +270,17 @@ The bot is structured as a coordinator pattern with decoupled services:
 -   **PluginManager** — plugin discovery, lifecycle, and execution
 -   **Agent** — answers messages, calling tools as needed
 -   **MediaManager** — media file handling and cleanup
--   **URLExtractor** — URL extraction and content fetching
 -   **Media-Server** — separate FastAPI service for image generation (OpenAI-compatible API)
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the message flow, where to make changes, and known problems.
+
+## Web access
+
+The agent can read public web pages. Addresses on your own network are refused.
+
+-   `/summarize`, and pages that need JavaScript, use a headless browser: `uv run playwright install chromium`. Run it again after Playwright is upgraded.
+-   Web search needs no key or setup. It tries DuckDuckGo, then Bing, then Mojeek, moving on when one fails. In practice Bing does most of the work and some searches fail.
+-   To search your own [SearXNG](https://docs.searxng.org/) server first, set `search.searxng_url` in `config.yml` and add `json` under `search.formats` in the server's `settings.yml`.
 
 ## Media-Server
 

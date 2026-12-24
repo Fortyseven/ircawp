@@ -8,17 +8,17 @@ import re
 from urllib.parse import quote_plus
 
 import wikitextparser as wtp
-from rich.console import Console
 from pydantic import BaseModel, Field
 
 from ..ToolBase import tool
+from app.lib.console import SafeConsole
 from app.lib.network import fetchHtml
 
 DEBUG = True
 SEARCH_RESULTS_LIMIT = 5
 CONTENT_VOTE_MAX_CANDIDATES = 5
 CONTENT_VOTE_MAX_CHARS = 1200
-console = Console()
+console = SafeConsole()
 
 # Wikimedia blocks clients that pose as browsers, so identify as a bot.
 # https://w.wiki/4wJS also asks for contact details; add yours here if you like.

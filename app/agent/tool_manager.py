@@ -27,6 +27,11 @@ class ToolManager:
 
         for tool_name, tool_factory in all_tools.items():
             try:
+                requires = getattr(tool_factory, "_requires", None)
+                if requires and not requires(self.agent, self.media_backend):
+                    self.console.log(f"- Skipped tool, not configured: {tool_name}")
+                    continue
+
                 # Instantiate tool with access to the agent and media backend
                 # Works for both class-based and decorator-based tools
                 tool_instance = tool_factory(
@@ -123,13 +128,16 @@ class ToolManager:
             )
             return False
 
-    def execute_tool(self, tool_name: str, arguments: dict) -> ToolResult:
+    def execute_tool(
+        self, tool_name: str, arguments: dict, user_id: str = ""
+    ) -> ToolResult:
         """
         Execute a tool and return its result.
 
         Args:
             tool_name: Name of the tool to execute
             arguments: Arguments to pass to the tool
+            user_id: Stable ID of the user being answered
 
         Returns:
             ToolResult containing the execution result
@@ -139,6 +147,9 @@ class ToolManager:
 
         tool = self.available_tools[tool_name]
         try:
+            if tool.wants_user_id:
+                # Ours wins over anything the model put there
+                arguments = {**arguments, "user_id": user_id}
             result = tool.execute(**arguments)
             return result
         except Exception as e:

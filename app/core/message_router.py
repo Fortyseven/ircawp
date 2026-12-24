@@ -2,6 +2,8 @@
 
 import queue as q
 import re
+import shutil
+import tempfile
 import threading
 import time
 from typing import Any, Callable, Optional, List
@@ -185,8 +187,13 @@ class MessageRouter:
             last_image_path = Path(LAST_GENERATED_IMAGE_PATH)
 
             if last_image_path.is_file():
+                # A copy, because incoming media is deleted after processing
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                    copy_path = f.name
+                shutil.copy(last_image_path, copy_path)
+
                 # Prepend to media list (last image comes FIRST, user media AFTER)
-                incoming_media = [str(last_image_path)] + (incoming_media or [])
+                incoming_media = [copy_path] + (incoming_media or [])
 
                 if self.debug:
                     self.console.log(
