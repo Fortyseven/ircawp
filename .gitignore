@@ -1,5 +1,4 @@
 _archive
-!scripts/config-example.yml
 .claude
 .env*
 .ruff_cache
@@ -8,6 +7,7 @@ app/plugins/vendor/xtts_api_server/xtts_models/*
 attic
 config*.json
 config*.yml
+!scripts/config-example.yml
 models
 prompts.sqlite3.thisisnotadatabase
 data/
