@@ -18,7 +18,7 @@ ircawp is an OpenAI-API-compatible IRC/Slack bot with plugin-based slash command
 just run          # or: uv run -m app
 
 # Run the media-server (needed for image generation)
-just media-server # or: cd media-server && uv run -m uvicorn app.main:app --reload --port 8100
+just media-server # or: cd ../media-server && uv run -m app.main
 
 # Run tests
 just test         # or: python -m pytest tests/ -v
@@ -41,15 +41,14 @@ Ircawp (coordinator)
   └── MediaBackend       — HTTP client → media-server
 ```
 
-**Media-server** is a separate FastAPI service for image generation:
+**Media-server** is a separate FastAPI project for image generation, at `../media-server` (not in this repo):
 
 - `POST /images/generations` — text-to-image (OpenAI-compatible)
 - `POST /images/edits` — image editing
-- Backends: flux2klein, zimageturbo, hyper_sdxl, sdxs, sd15, upscaler
-- Config: `media-server/config.yml`
-- Source can be found outside the repo at `../media-server` from the root.
+- `POST /images/upscales` — upscaling
+- Has its own `config.yml`, README and image backends
 
-See `docs/ARCHITECTURE.md` for full diagrams and message flow.
+**Read `docs/ARCHITECTURE.md` before making changes.** It covers where things live, message flow, shared state, and known problems. Update it when you change any of those.
 
 ## Key Directories
 
@@ -63,8 +62,6 @@ See `docs/ARCHITECTURE.md` for full diagrams and message flow.
 | `app/plugins/`               | Slash command plugins (auto-discovered `*.py`)     |
 | `app/media_backends/`        | HTTP client for media-server                       |
 | `app/lib/`                   | Utilities (config, network, thread_history)        |
-| `media-server/`              | Standalone image generation service                |
-| `media-server/app/backends/` | Image generation backends                          |
 | `tests/`                     | Pytest test suite                                  |
 | `scripts/`                   | Utility scripts (tool_diag.py, etc.)               |
 | `docs/`                      | Architecture and implementation docs               |
@@ -72,7 +69,6 @@ See `docs/ARCHITECTURE.md` for full diagrams and message flow.
 ## Configuration
 
 - **`config.yml`** — main bot config (frontend, backend, imagegen, LLM prompts, weather API)
-- **`media-server/config.yml`** — media-server config (backend, port, per-backend settings)
 - **`.env`** — Slack API credentials, secrets
 
 Key config sections:
@@ -115,7 +111,7 @@ class MyTool(ToolBase):
         # Return OpenAI function calling schema
 ```
 
-See `app/backends/tools/README.md` and `docs/TOOL_CALLING_IMPLEMENTATION.md` for full docs.
+See `app/backends/tools/README.md` for full docs.
 
 ## Message Flow
 
@@ -139,7 +135,7 @@ See `app/backends/tools/README.md` and `docs/TOOL_CALLING_IMPLEMENTATION.md` for
 - Python 3.11+ with type hints
 - Pydantic models for request/response schemas (media-server)
 - Rich console for structured logging
-- Dependency injection — no global state or singletons
+- Dependency injection — avoid new global state (conversation history and `/img` state are existing exceptions)
 - Services receive dependencies via constructor
 - Callback architecture — services don't depend on Ircawp directly
 

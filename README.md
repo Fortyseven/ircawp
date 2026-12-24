@@ -45,7 +45,7 @@ But for now, the standard LLM weirdness is good enough for me! ;)
 
 ## Installation
 
--   Run `setup.sh` to setup a venv, install dependencies, create config files, and download models.
+-   Run `setup.sh` to create `.env` and `config.yml` from the examples in `scripts/`. Dependencies are installed by `uv` the first time you run the bot.
 
 -   You'll need to setup a Slack application. Doing that is beyond the scope of this meager README.
 
@@ -58,22 +58,22 @@ But for now, the standard LLM weirdness is good enough for me! ;)
 The main config is in `config.yml`. Key sections:
 
 -   `frontend`: Which frontend to use (currently `slack`)
--   `backend`: Which LLM backend to use (currently `openai`)
+-   `backend`: Which LLM backend to use (`openai`, or the experimental `agent_aimee`)
 -   `openai`: API URL, key, model, temperature, and `tools_enabled` (enable/disable LLM tool calling)
 -   `imagegen`: Image generation settings:
     -   `backend`: Which image backend to use
     -   `media_server_url`: URL of the media-server (e.g. `http://localhost:8100`)
-    -   `max_output_size`: Maximum image dimension
+    -   `backend_edits`: Optional separate backend for image edits
 -   `llm`: System prompts (`system_prompt`, `system_prompt_neutral`, `imagegen_prompt`)
     -   The prompt strings support interpolated variables like `{username}`, `{current_datetime}`. Add your own as needed.
 -   `weather`: OpenWeatherMap API key and options
 
-The media-server has its own `media-server/config.yml` for backend selection, port, and per-backend settings.
+The media-server is a separate project, expected at `../media-server`. It has its own `config.yml` for backend selection, port, and per-backend settings.
 
 ## Usage
 
 -   Run `just run` (or `uv run -m app`) to start the bot. If all your configs and models are in place, and your creds are in `.env`, it should just work.
--   Run `just media-server` (or `cd media-server && uv run -m uvicorn app.main:app --reload --port 8100`) to start the image generation service. The bot needs this running to generate images.
+-   Run `just media-server` (or `cd ../media-server && uv run -m app.main`) to start the image generation service. The bot needs this running to generate images.
 -   Use `cli.py` to query the bot from the command line. This is useful for debugging and manually testing plugins.
 -   Use `just test` to run the test suite.
 
@@ -148,7 +148,7 @@ bot: [Jesus's perspective on the webpage content]
 
 ## Plugins
 
-The bot responds to `/command` style slash commands, if the first character is a slash. These are defined in the `config.yml` file, with the appropriate Python modules implementing them placed in the `plugins` directory.
+The bot responds to `/command` style slash commands, if the first character is a slash. Each one is a Python module in `app/plugins/`.
 
 Execute commands like so: `@ircawp /mycommand query value`.
 
@@ -165,9 +165,9 @@ A base set of plugins are included, including but not limited to:
 -   `/news` - fetches latest news
 -   `/img` - generates an image from a text prompt (via the media-server)
 -   `/translate` - translate text between languages
--   `/transcribe` - transcribe audio
+-   `/transcribe` - transcribe the text in an image
 -   `/yt` - summarize YouTube videos
--   `/uptime` - check if a website is up
+-   `/uptime` - show bot status and stats
 -   `/tools` - list available LLM tools
 -   `/raw` - send a raw message to the LLM without system prompt
 
@@ -206,13 +206,12 @@ def my_function(
 plugin = PluginBase(
     name="My Plugin",
     description="What shows up in /help output",
-    triggers=["mycommand", "mycmd"],  # /mycommand or /mycmd will trigger this
+    triggers=["mycommand", "mycmd"],  # save as mycommand.py; mycmd is an alias
     system_prompt="",
     emoji_prefix="🎯",
     msg_empty_query="No input provided",
     msg_exception_prefix="MY PLUGIN ERROR",
     main=my_function,
-    use_imagegen=False,
     prompt_required=True,
     media_required=False,
 )
@@ -221,11 +220,10 @@ plugin = PluginBase(
 **Key components:**
 
 - **main function**: Must accept `(prompt, media, backend, media_backend)` and return `(response_text, media_path, skip_imagegen, metadata_dict)`
-- **triggers**: List of command names (without the `/`) that invoke your plugin
+- **triggers**: Command names (without the `/`) that invoke your plugin. The plugin's filename always works; extra names here are aliases
 - **description**: Displayed in `/help` output
 - **prompt_required**: Set to `False` if the plugin works without arguments
 - **media_required**: Set to `True` if the plugin needs an image attachment
-- **use_imagegen**: Set to `True` if you want automatic image generation for the response
 
 All `*.py` files in `app/plugins/` are automatically loaded at runtime. See [8ball.py](app/plugins/8ball.py), [weather.py](app/plugins/weather.py), or other plugins for complete examples.
 
@@ -275,7 +273,7 @@ The bot is structured as a coordinator pattern with decoupled services:
 -   **URLExtractor** — URL extraction and content fetching
 -   **Media-Server** — separate FastAPI service for image generation (OpenAI-compatible API)
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture diagram and message flow.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the message flow, where to make changes, and known problems.
 
 ## Media-Server
 
@@ -290,7 +288,7 @@ Requests use Pydantic models (`ImageGenerationRequest`, `ImageEditRequest`) and 
 
 The main bot communicates with the media-server via HTTP through the `MediaBackend` client in `app/media_backends/MediaBackend.py`.
 
-See [media-server/README.md](media-server/README.md) for media-server specifics.
+See the README in the media-server project for specifics.
 
 ## Notes
 
