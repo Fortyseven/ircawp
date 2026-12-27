@@ -54,6 +54,7 @@ CASES = [
     ("Look up 'Florbnax Quintessible' on Wikipedia.", {"wikipedia"}, r"(?i)no |not|n't|nothing|zero|nada"),
     ("What does https://example.com say the domain is for?", {"web_fetch"}, r"(?i)example|documentation"),
     ("Search the web: what is the latest stable version of Python?", {"web_search"}, r"3\.1\d"),
+    ("In https://www.youtube.com/watch?v=jNQXAC9IVRw what animals is he standing in front of?", {"youtube_video"}, r"(?i)elephant"),
     ("Hey, how's it going?", NONE, None),
     ("Write me a two-line poem about a broken printer.", NONE, None),
     ("Rephrase this to sound polite: get out of my chair", NONE, None),

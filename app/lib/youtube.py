@@ -13,6 +13,11 @@ import yt_dlp
 import requests
 
 
+def transcriptCacheKey(video_id: str) -> str:
+    """Cache key shared by /yt and the agent's youtube_video tool."""
+    return f"yt_transcript_{video_id}"
+
+
 def extractVideoId(url: str) -> str:
     """Extract video ID from URL using yt-dlp.
 

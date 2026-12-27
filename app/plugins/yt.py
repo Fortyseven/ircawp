@@ -17,6 +17,7 @@ from app.lib.youtube import (
     validateYouTubeUrl,
     formatMetadata,
     extractVideoId,
+    transcriptCacheKey,
 )
 from app.lib.transcription import get_transcription_backend
 from app.lib.cache import get_cache, set_cache
@@ -204,7 +205,7 @@ def yt(
 
     # Get config values
     cfg = _get_config_values(agent)
-    transcript_cache_key = _get_cache_key(video_id, "transcript")
+    transcript_cache_key = transcriptCacheKey(video_id)
     audio_cache_key = _get_cache_key(video_id, "audio")
 
     # Check if transcript is already cached

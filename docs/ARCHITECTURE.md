@@ -209,7 +209,8 @@ Each `app/agent/tools/<name>/tool.py` is loaded at startup, unless the directory
   bot reads. Never pass them to a shell or `eval`; use `app/lib/safe_exec.py`.
 - **Return errors as text** starting with "Error", so the model can correct itself or tell the user.
 - **Set timeouts.** `max_seconds` can't interrupt a tool that is already running.
-- **Keep `agent.complete()` calls inside tools rare.** They add to the user's wait.
+- **Keep `agent.complete()` calls inside tools rare.** They add to the user's wait. `youtube_video` makes one
+  for long videos, whose transcripts don't fit in a tool result.
 
 Run `uv run scripts/agent_eval.py` after changing the model, `AGENT_RULES` or a tool. It asks your LLM
 server a fixed set of questions and checks tool choice and answers.
@@ -280,6 +281,7 @@ Verified against the code in December 2026. Remove entries as they're fixed.
   and the search fails. SearXNG queries many more engines, so it should do better.
 - **Slack thread history isn't implemented.** `ThreadManager` is a stub, so a message in a
   thread doesn't bring the rest of the thread with it.
+- **`/yt` can reach private addresses.** It hands any URL to yt-dlp, unlike the agent's `youtube_video` tool.
 - **TLS certificates aren't verified** for LLM or media-server requests. This is deliberate for
   self-signed home servers, but unsafe over untrusted networks.
 
