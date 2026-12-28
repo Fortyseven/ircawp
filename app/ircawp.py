@@ -8,8 +8,7 @@ from app.lib.console import SafeConsole
 from app.lib.prefs import user_profile
 from app.lib.thread_history import ThreadManager
 from app.core import MessageRouter, PluginManager, MediaManager, UserStore
-from app.core.message_router import _conversation_history
-from app.core import message_router  # Access _plugin_context via module to avoid import staleness
+from app.core import message_router  # Session registry, for _process_text_message fallback
 
 install(show_locals=True)
 
@@ -166,8 +165,10 @@ class Ircawp:
         # Canonical (stable) user ID for per-user data; fall back to the
         # display name if the frontend can't provide a stable ID.
         user_id = self.frontend.get_user_id(aux) or username
+        # Conversation session key (Slack: channel ID); None = shared session
+        session_key = self.frontend.get_session_key(aux)
         self.message_router.ingest(
-            message, username, media, thread_history, aux, user_id
+            message, username, media, thread_history, aux, user_id, session_key
         )
 
     def _egest_message(self, message: str, media: list, aux: dict) -> None:
@@ -225,6 +226,7 @@ class Ircawp:
         user_id: str = "",
         incoming_media: list = None,
         aux=None,
+        session=None,
     ) -> tuple:
         """
         Process a regular text message (internal callback).
@@ -235,19 +237,20 @@ class Ircawp:
             user_id (str): Stable ID of the sender, for per-user data
             incoming_media (list): An array of local file path strings to incoming media.
             aux: Auxiliary routing data
+            session: The MessageRouter session for this message (Slack: its
+                channel's session); falls back to the shared global session
 
         Returns:
             tuple[str, list[str]]: (response_text, tool_generated_image_paths)
         """
         if incoming_media is None:
             incoming_media = []
+        if session is None:
+            session = message_router.get_session(None)
 
         # Build conversation history, injecting plugin source context for follow-ups
-        conversation_hist = list(_conversation_history) if _conversation_history else []
-
-        # Access _plugin_context via module to avoid Python import staleness
-        # (reassigning a module-level variable doesn't update direct imports)
-        plugin_ctx = message_router._plugin_context
+        conversation_hist = list(session.history) if session.history else []
+        plugin_ctx = session.plugin_context
 
         self.console.log(
             f"[magenta]_process_text_message: message='{message[:50]}...', "
@@ -256,7 +259,7 @@ class Ircawp:
             f"plugin_context_type={plugin_ctx.get('type', 'N/A') if plugin_ctx else 'N/A'}"
         )
 
-        # Inject plugin source context for follow-up queries (+ prefix)
+        # Inject plugin source context for follow-up queries
         # Only inject if there's existing conversation history (implies continuation)
         if plugin_ctx and conversation_hist:
             source = plugin_ctx["source_content"]

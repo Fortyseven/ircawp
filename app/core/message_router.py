@@ -36,16 +36,73 @@ def _is_youtube_url(url: str) -> bool:
     return bool(_YOUTUBE_URL_RE.search(url))
 
 
-# Global conversation history for + prefix continuation
-_conversation_history: list[dict] = []
-# Structure: [
-#     {"role": "user", "content": "text", "media_data_uris": ["data:image/..."]},
-#     {"role": "assistant", "content": "text"},
-# ]
+# Seconds of inactivity before a conversation session expires. Every stored
+# turn restarts the window; /new resets the session immediately.
+SESSION_TIMEOUT_SECONDS = 300
 
-# Source content from the most recent plugin (for + follow-up queries)
-_plugin_context: dict | None = None
-# Structure: {"source_content": "full text", "type": "yt_transcript" | "html"}
+# Warn the user once per session when its history grows past this many
+# characters. Roughly 4 characters per token, so ~256k chars ≈ 64k tokens.
+HISTORY_WARN_CHARS = 256_000
+
+
+class Session:
+    """One conversation session: its history, plugin context and expiry timer.
+
+    Sessions are keyed by the frontend's session key (Slack: the channel ID),
+    so each channel has its own conversation and everyone in it — including
+    thread replies — shares one session. A None key means the shared global
+    session, used by frontends that don't provide a key.
+
+    History entry structure:
+        {"role": "user", "content": "text", "media_data_uris": ["data:image/..."]},
+        {"role": "assistant", "content": "text"},
+    """
+
+    def __init__(self):
+        self.history: list[dict] = []
+        # Source content from the most recent plugin (for `/command +` follow-ups)
+        self.plugin_context: dict | None = None
+        # Monotonic deadline after which the session expires; None when no
+        # session is active. Reset every time a turn is stored.
+        self.expires_at: float | None = None
+        # Whether the large-history warning has already been given
+        self.warned: bool = False
+
+    def reset(self) -> None:
+        """Clear history, plugin context, timer and warning flag."""
+        self.history.clear()
+        self.plugin_context = None
+        self.expires_at = None
+        self.warned = False
+
+    def size_chars(self) -> int:
+        """Total characters of history, base64 media URIs included."""
+        total = 0
+        for msg in self.history:
+            total += len(msg.get("content", ""))
+            total += sum(len(uri) for uri in msg.get("media_data_uris", []))
+        return total
+
+
+# Live sessions, keyed by session key (None = shared global session)
+_sessions: dict = {}
+
+
+def get_session(session_key) -> Session:
+    """Return the session for session_key, creating it on first use."""
+    if session_key not in _sessions:
+        _sessions[session_key] = Session()
+    return _sessions[session_key]
+
+
+def reset_session(session_key) -> None:
+    """Clear the session for session_key (used by /new)."""
+    get_session(session_key).reset()
+
+
+def reset_all_sessions() -> None:
+    """Drop every session (used by tests and any future shutdown path)."""
+    _sessions.clear()
 
 
 class MessageRouter:
@@ -105,14 +162,16 @@ class MessageRouter:
         thread_history: Optional[ThreadManager] = None,
         aux: Any = None,
         user_id: str = "",
+        session_key=None,
     ) -> None:
         """
         Add a message to the processing queue.
 
         Queue item layout (positional tuple):
-            (message, username, media, thread_history, aux, user_id)
-        where `username` is the display name (used for LLM prompt templating)
-        and `user_id` is the stable user ID (used for per-user data).
+            (message, username, media, thread_history, aux, user_id, session_key)
+        where `username` is the display name (used for LLM prompt templating),
+        `user_id` is the stable user ID (used for per-user data) and
+        `session_key` identifies the conversation session (Slack: channel).
 
         Args:
             message: The message text
@@ -121,11 +180,15 @@ class MessageRouter:
             thread_history: Thread history manager instance
             aux: Auxiliary data for routing response back to user
             user_id: Stable user ID for per-user data (e.g. Slack user ID)
+            session_key: Conversation session key (e.g. Slack channel ID);
+                None means the shared global session
         """
         if media is None:
             media = []
 
-        self.queue.put((message, username, media, thread_history, aux, user_id))
+        self.queue.put(
+            (message, username, media, thread_history, aux, user_id, session_key)
+        )
 
     def _message_queue_loop(self) -> None:
         """
@@ -146,9 +209,67 @@ class MessageRouter:
             except Exception as e:
                 self._handle_item_failure(item, e)
 
+    def _expire_session_if_stale(self, session: Session) -> None:
+        """Reset the session when its inactivity window has passed."""
+        if (
+            session.expires_at is not None
+            and time.monotonic() > session.expires_at
+        ):
+            if self.debug:
+                self.console.log(
+                    f"[cyan on black]Session expired after "
+                    f"{SESSION_TIMEOUT_SECONDS}s of inactivity "
+                    f"(cleared {len(session.history)} prior messages)"
+                )
+            session.reset()
+
+    def _store_turn(
+        self,
+        session: Session,
+        message: str,
+        inf_response: str,
+        user_media_data_uris: list,
+    ) -> str:
+        """Store a conversation turn, restart the session timer and warn once
+        when the history grows large. Returns the response to egest, which may
+        carry the one-time large-history note.
+        """
+        user_msg = {"role": "user", "content": message}
+        if user_media_data_uris:
+            user_msg["media_data_uris"] = user_media_data_uris
+        session.history.append(user_msg)
+        session.history.append(
+            {"role": "assistant", "content": inf_response}
+        )
+        session.expires_at = time.monotonic() + SESSION_TIMEOUT_SECONDS
+
+        if self.debug:
+            self.console.log(
+                f"[cyan on black]Stored conversation turn; session "
+                f"stays active for {SESSION_TIMEOUT_SECONDS}s. "
+                f"History now has {len(session.history)} messages"
+            )
+
+        # One-time nudge when the session history approaches a large size
+        history_chars = session.size_chars()
+        if history_chars > HISTORY_WARN_CHARS and not session.warned:
+            session.warned = True
+            est_tokens = history_chars // 4000
+            self.console.log(
+                f"[yellow]Conversation history is large: "
+                f"~{est_tokens}k tokens"
+            )
+            inf_response += (
+                f"\n\n(Note: this conversation session is getting large "
+                f"(~{est_tokens}k tokens of history). "
+                f"Use /new to start a fresh session.)"
+            )
+
+        return inf_response
+
     def _handle_item_failure(self, item: tuple, error: Exception) -> None:
         """Last-resort handling for an item that failed outside its own guards."""
-        _, _, incoming_media, _, aux, _ = item
+        _, _, incoming_media, _, aux, _, _ = item
         try:
             # markup=False: the error text may itself be what broke Rich markup
             self.console.log(f"Unhandled queue item error: {error!r}", markup=False)
@@ -163,8 +284,6 @@ class MessageRouter:
 
     def _process_queue_item(self, item: tuple) -> None:
         """Route one queued message to a plugin or the LLM and send the reply."""
-        global _plugin_context
-
         self.console.rule("[white on purple]START QUEUE ITEM PROCESSING")
 
         (
@@ -174,8 +293,12 @@ class MessageRouter:
             thread_history,
             aux,
             user_id,
+            session_key,
         ) = item
         message = message.strip()
+
+        # The conversation session for this message (Slack: its channel)
+        session = get_session(session_key)
 
         # Handle ^ prefix: prepend last generated image to media list
         if message and message[0] == "^":
@@ -205,45 +328,22 @@ class MessageRouter:
                     "[yellow on black]^ prefix detected but no last generated image found"
                 )
 
-        # Check if plugin will need the most recent response (before we clear history)
+        # Check if plugin will need the most recent response (before the
+        # session might expire and clear it)
         saved_most_recent_response = None
         if message.startswith("/"):
             parts = message.split(" ", 1)
             if len(parts) > 1 and parts[1].strip() == "+":
-                # Plugin wants to use most recent response - save it before clearing
-                if _conversation_history:
-                    for msg in reversed(_conversation_history):
+                # Plugin wants to use most recent response - save it first
+                if session.history:
+                    for msg in reversed(session.history):
                         if msg.get("role") == "assistant":
                             saved_most_recent_response = msg.get("content", "")
                             break
 
-        # Handle + prefix: continue previous conversation
-        continue_conversation = False
-        if message and message[0] == "+":
-            message = message[1:].strip()
-            continue_conversation = True
-
-            if self.debug:
-                self.console.log(
-                    f"[cyan on black]+ prefix: continuing conversation with "
-                    f"{len(_conversation_history)} prior messages"
-                )
-        else:
-            # Clear conversation when user doesn't use + (starting fresh)
-            if _conversation_history:  # Only log if there was history
-                if self.debug:
-                    self.console.log(
-                        f"[cyan on black]Starting fresh conversation "
-                        f"(cleared {len(_conversation_history)} prior messages)"
-                    )
-                _conversation_history.clear()
-            # Also clear plugin context on fresh session
-            if _plugin_context:
-                if self.debug:
-                    self.console.log(
-                        "[cyan on black]Cleared plugin context (fresh session)"
-                    )
-                _plugin_context = None
+        # Messages continue the active session by default; it only resets when
+        # it expires (or via /new, which a plugin handles).
+        self._expire_session_if_stale(session)
 
         # Auto-route bare URLs to the appropriate plugin
         if not message.startswith("/"):
@@ -278,6 +378,7 @@ class MessageRouter:
         inf_response: str = ""
         outgoing_media_filename: Optional[str] = None
         skip_imagegen = True
+        session_reset = False
 
         try:
             # Check if this is a plugin command
@@ -313,11 +414,16 @@ class MessageRouter:
                     message=message,
                     user_id=user_id,
                     media=incoming_media or [],
+                    session_key=session_key,
                 )
+
+                # A plugin like /new resets the session itself; the router
+                # must not store a turn for it afterwards.
+                session_reset = bool(plugin_meta.get("session_reset"))
 
                 # Capture source_content from plugin metadata for follow-up queries
                 if plugin_meta.get("source_content"):
-                    _plugin_context = {
+                    session.plugin_context = {
                         "source_content": plugin_meta["source_content"],
                         "type": plugin_meta.get("source_type", "unknown"),
                     }
@@ -325,7 +431,7 @@ class MessageRouter:
                         self.console.log(
                             f"[cyan on black]Captured plugin context "
                             f"({plugin_meta.get('source_type', 'unknown')}, "
-                            f"{len(_plugin_context['source_content'])} chars)"
+                            f"{len(session.plugin_context['source_content'])} chars)"
                         )
 
                 if self.debug:
@@ -341,6 +447,7 @@ class MessageRouter:
                     user_id=user_id,
                     incoming_media=incoming_media,
                     aux=aux,
+                    session=session,
                 )
 
                 # Use first tool-generated image if available
@@ -362,25 +469,16 @@ class MessageRouter:
             # Clean up incoming media files - they are no longer needed
             self.media_manager.cleanup_media_files(incoming_media)
 
-        # Always store conversation turn (fresh start or continuation)
-        # Store user message
-        user_msg = {"role": "user", "content": message}
-        if user_media_data_uris:
-            user_msg["media_data_uris"] = user_media_data_uris
-        _conversation_history.append(user_msg)
-
-        # Store assistant response
-        _conversation_history.append(
-            {"role": "assistant", "content": inf_response}
-        )
-
-        if self.debug:
-            conv_type = (
-                "continuing" if continue_conversation else "starting new"
-            )
-            self.console.log(
-                f"[cyan on black]Stored conversation turn ({conv_type}). "
-                f"History now has {len(_conversation_history)} messages"
+        # Store the turn and restart the session timer, unless a plugin
+        # (/new) reset the session and wants no turn stored.
+        if session_reset:
+            if self.debug:
+                self.console.log(
+                    "[cyan on black]Session reset by plugin; turn not stored"
+                )
+        else:
+            inf_response = self._store_turn(
+                session, message, inf_response, user_media_data_uris
             )
 
         # Always attempt to egest; protect the queue thread from frontend errors

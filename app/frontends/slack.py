@@ -75,6 +75,8 @@ class Slack(Ircawp_Frontend):
                         media_backend=media_backend_instance,
                         # Stable Slack user ID for per-user data (UserStore)
                         user_id=command.get("user_id", ""),
+                        # Conversation session key so /new resets this channel
+                        session_key=command.get("channel_id"),
                     )
 
                     # Handle media response
@@ -109,6 +111,12 @@ class Slack(Ircawp_Frontend):
         """Return the stable Slack user ID carried in aux (layout: (user_id, channel, say, body, thread_ts, conversation_id))."""
         if aux and len(aux) > 0 and aux[0]:
             return aux[0]
+        return None
+
+    def get_session_key(self, aux) -> str | None:
+        """Slack sessions are scoped to the channel (aux[1]); thread replies share it."""
+        if aux and len(aux) > 1 and aux[1]:
+            return aux[1]
         return None
 
     def ingestEvent(self, event, message, client, say, body):

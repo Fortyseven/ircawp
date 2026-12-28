@@ -76,50 +76,36 @@ The media-server is a separate project, expected at `../media-server`. It has it
 -   Use `cli.py` to query the bot from the command line. This is useful for debugging and manually testing plugins.
 -   Use `just test` to run the test suite.
 
-## Message Prefixes
+## Conversation Sessions
 
-The bot supports several special prefixes at the start of messages to modify behavior:
+The bot keeps one ongoing conversation session **per Slack channel**. Messages continue the current session by default - no prefix needed:
 
-### `+` - Continue Conversation
+-   A session stays alive for **5 minutes** after the bot's most recent reply. Each reply restarts the window, so a lively conversation never lapses.
+-   After 5 minutes of silence, the next message automatically starts a fresh session.
+-   `/new` ends the current channel's session immediately (e.g. `@ircawp /new`).
+-   Sessions are shared within a channel - multiple people can contribute to the same conversation, and thread replies share their channel's session. Different channels never see each other's history.
+-   Media attachments (images) are preserved in the session history, and plugin responses are also stored, so you can ask follow-up questions about plugin output.
 
-Start your message with `+` to continue the previous conversation with full context:
+The timeout is a tunable constant: `SESSION_TIMEOUT_SECONDS` in `app/core/message_router.py`.
+
+**Example:**
 
 ```
 user: What's the capital of France?
 bot: Paris is the capital of France.
 
-user: +What's its population?
+user: What's its population?          [continues - within the 5 minute window]
 bot: Paris has a population of about 2.1 million people.
 
-user: +Tell me more about it
-bot: Paris is known for the Eiffel Tower, the Louvre...
+[... 5 minutes later ...]
+
+user: Tell me about Berlin            [fresh session - France forgotten]
+bot: Berlin is the capital of Germany.
 ```
 
-**How it works:**
-- Every message **without** `+` starts a fresh conversation (the default behavior)
-- Messages **with** `+` continue from the previous conversation, maintaining full context
-- The conversation is global - anyone in the channel can continue with `+`
-- Media attachments (images) are preserved in the conversation history
-- Plugin responses are also stored, so you can ask follow-up questions about plugin output
+If a session runs on for a very long time, the bot warns you once that its history is getting large; `/new` clears it.
 
-**Examples:**
-
-```
-user: Explain quantum physics
-bot: [detailed explanation]
-user: +Can you simplify that?        [continues - bot remembers the physics topic]
-bot: [simpler explanation]
-
-user: What's the weather?             [no + - starts fresh, physics forgotten]
-bot: [weather info]
-user: +What about tomorrow?           [continues - bot remembers weather context]
-bot: [tomorrow's forecast]
-
-user: /weather 06457                  [plugin command]
-bot: Weather for Middletown: Broken Clouds at 40F...
-user: +What should I wear?            [continues - bot remembers the weather]
-bot: I'd recommend layers since it's 40F and cloudy...
-```
+The former `+` prefix is retired: a leading `+` is now just part of your message.
 
 **Using `+` as a plugin argument:**
 
@@ -139,7 +125,7 @@ user: /askjesus +                     [asks Jesus about the summary]
 bot: [Jesus's perspective on the webpage content]
 ```
 
-### Other Prefixes
+## Message Prefixes
 
 - **`!`** - Skip the system prompt (raw LLM response)
 - **`^`** - Prepend the last generated image to your message

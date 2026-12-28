@@ -18,7 +18,15 @@ def process_once(router: MessageRouter):
     if router.queue.empty():
         return
 
-    message, user_id, incoming_media, thread_history, aux = router.queue.get()
+    (
+        message,
+        username,
+        incoming_media,
+        thread_history,
+        aux,
+        user_id,
+        session_key,
+    ) = router.queue.get()
     message = message.strip()
 
     inf_response = ""
@@ -33,14 +41,17 @@ def process_once(router: MessageRouter):
                     message=message,
                     user_id=user_id,
                     media=incoming_media,
+                    session_key=session_key,
                 )
             )
         else:
             inf_response, tool_images = router.process_text_callback(
                 message=message,
+                username=username,
                 user_id=user_id,
                 incoming_media=incoming_media,
                 aux=aux,
+                session=None,
             )
             outgoing_media_filename = tool_images[0] if tool_images else None
     finally:
@@ -131,7 +142,9 @@ def test_message_router_text_path(mock_console, mock_agent):
     responses = []
     cleaned = []
 
-    def process_text(message, user_id, incoming_media, aux):
+    def process_text(
+        message, username=None, user_id=None, incoming_media=None, aux=None, session=None
+    ):
         cleaned.append((message, user_id, incoming_media, aux))
         return "ok", []
 
@@ -154,7 +167,7 @@ def test_message_router_text_path(mock_console, mock_agent):
         debug=False,
     )
     router.queue = queue.Queue()
-    router.queue.put((" hello ", "user1", [], None, {"aux": 1}))
+    router.queue.put((" hello ", "user1", [], None, {"aux": 1}, "U1", None))
 
     process_once(router)
 
@@ -190,7 +203,7 @@ def test_message_router_plugin_path(
         debug=False,
     )
     router.queue = queue.Queue()
-    router.queue.put(("/plug hi", "u1", [], None, None))
+    router.queue.put(("/plug hi", "u1", [], None, None, "U1", None))
 
     process_once(router)
 
@@ -240,7 +253,7 @@ def test_last_image_prefix_works_repeatedly(tmp_path, mock_console, monkeypatch)
     monkeypatch.setattr(message_router, "LAST_GENERATED_IMAGE_PATH", str(last_image))
     seen = []
 
-    def process_text(message, username, user_id, incoming_media, aux):
+    def process_text(message, username, user_id, incoming_media, aux, session=None):
         seen.append((message, Path(incoming_media[0]).read_bytes(), incoming_media[0]))
         return "ok", []
 
@@ -253,7 +266,7 @@ def test_last_image_prefix_works_repeatedly(tmp_path, mock_console, monkeypatch)
         config={},
     )
     for _ in range(2):
-        router._process_queue_item(("^ describe this", "Ann", [], None, None, "U1"))
+        router._process_queue_item(("^ describe this", "Ann", [], None, None, "U1", None))
 
     assert [(message, data) for message, data, _ in seen] == [
         ("describe this", b"image")
@@ -307,7 +320,7 @@ def test_bare_link_goes_to_agent_if_its_plugin_is_blacklisted(
         egest_callback=lambda **kwargs: None,
         config={},
     )
-    router._process_queue_item((url, "Ann", [], None, None, "U1"))
+    router._process_queue_item((url, "Ann", [], None, None, "U1", None))
 
     assert to_agent == ([url] if goes_to_agent else [])
     assert to_plugin == ([] if goes_to_agent else [f"/yt {url}"])

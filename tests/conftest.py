@@ -185,3 +185,13 @@ def clean_tool_registry():
 
     _tools.clear()
     _tools.update(original_tools)
+
+
+@pytest.fixture(autouse=True)
+def reset_router_session():
+    """Keep MessageRouter's session registry from leaking between tests."""
+    from app.core import message_router
+
+    message_router.reset_all_sessions()
+    yield
+    message_router.reset_all_sessions()

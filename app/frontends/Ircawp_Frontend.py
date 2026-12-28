@@ -36,3 +36,11 @@ class Ircawp_Frontend:
         frontend can't provide one. Used to key per-user data (UserStore).
         """
         return None
+
+    def get_session_key(self, aux) -> str | None:
+        """
+        Return the conversation-session key for this aux payload, or None for
+        the shared global session. Frontends scope sessions by whatever
+        grouping makes sense (Slack: the channel).
+        """
+        return None

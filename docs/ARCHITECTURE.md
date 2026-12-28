@@ -34,7 +34,7 @@ LLM inference and image generation happen on other servers, reached over HTTP.
 | Give the LLM a new ability it calls itself        | `app/agent/tools/<name>/tool.py`                                 |
 | Change the bot's personality                      | `llm.system_prompt` in `config.yml`                                 |
 | Change when or how the LLM is told to use tools   | `AGENT_RULES` in `app/agent/agent.py`                     |
-| Change the `+` or `^` prefix, or bare-URL routing | `MessageRouter._process_queue_item` in `app/core/message_router.py` |
+| Change the session timeout, `^` prefix, or bare-URL routing | `MessageRouter._process_queue_item` in `app/core/message_router.py` |
 | Change the `!` or `@` prefix                      | `Agent._run` in `app/agent/agent.py`                   |
 | Change LLM request parameters                     | `LLMClient.chat` in `app/agent/llm_client.py`                       |
 | Change the agent's limits or loop                 | `_RunClient` and `Agent` in `app/agent/agent.py`                    |
@@ -79,7 +79,9 @@ For `@bot some text` in Slack:
 1. **`Slack.ingestEvent`** ignores anything that doesn't _start_ with a mention of the bot, even
    inside threads. It downloads attachments to `/tmp` and calls `Ircawp.ingestMessage`.
 2. **`MessageRouter.ingest`** queues it. The worker thread handles one item at a time.
-3. **Prefixes** are applied (see below). Without `+`, prior conversation is cleared here.
+3. **Session handling**: the message continues the active conversation session **for its channel**
+   (Slack) unless it has expired — `SESSION_TIMEOUT_SECONDS` (5 minutes) after the last stored
+   reply. `/new` resets that channel's session.
 4. **Bare URLs** are rewritten: YouTube links become `/yt <url>`, others `/summarize <url>`.
 5. **Dispatch:**
     - Starts with `/`: `PluginManager.execute_plugin`. Unknown commands return "not found"; they
@@ -87,7 +89,8 @@ For `@bot some text` in Slack:
     - Otherwise: `Ircawp._process_text_message` adds history, then calls `Agent.respond`.
       Links in the message are only read if the model calls `web_fetch`.
 6. **Incoming attachments are deleted.** A plugin that needs one later must copy it.
-7. **The turn is stored** as conversation history, for plugins as well as LLM replies.
+7. **The turn is stored** as conversation history, for plugins as well as LLM replies — unless
+   the plugin resets the session (as `/new` does).
 8. **`Ircawp._egest_message`** truncates to `max_egest_length` and calls `Slack.egestEvent`.
 
 ### There is a second path in
@@ -99,6 +102,7 @@ entirely**. That means:
 - no queue, so it can run at the same time as the worker thread
 - no attachments and no prefix handling
 - the result isn't saved, so `+` can't follow up on it
+- the caller's `channel_id` is passed as `session_key`, so `/new` still resets the right session
 
 Behavior that must apply to every plugin call belongs in the plugin or `PluginBase`, not the router.
 
@@ -106,7 +110,6 @@ Behavior that must apply to every plugin call belongs in the plugin or `PluginBa
 
 | Prefix | Effect                                                        | Handled in      |
 | ------ | ------------------------------------------------------------- | --------------- |
-| `+`    | Continue the previous conversation                            | `MessageRouter` |
 | `^`    | Attach the last generated image                               | `MessageRouter` |
 | `!`    | No system prompt (the short tool rules are still added)       | `Agent`         |
 | `@`    | Use `llm.system_prompt_neutral`                               | `Agent`         |
@@ -118,18 +121,22 @@ Behavior that must apply to every plugin call belongs in the plugin or `PluginBa
 
 | State                          | Lives in                                     | Scope                              | Survives restart             |
 | ------------------------------ | -------------------------------------------- | ---------------------------------- | ---------------------------- |
-| Conversation history           | `_conversation_history`, `message_router.py` | **Global, all users and channels** | No                           |
-| Source text for `+` follow-ups | `_plugin_context`, `message_router.py`       | Global                             | No                           |
+| Conversation history             | `_sessions` registry, `message_router.py`      | **Per session key** (Slack: channel) | No                           |
+| Session expiry deadline          | `Session.expires_at`, `message_router.py`      | Per session                          | No                           |
+| Source text for plugin follow-ups | `Session.plugin_context`, `message_router.py`  | Per session                          | No                           |
 | `/img` redo and again state    | Module globals, `_img_utils/single.py`       | Global                             | No                           |
 | Last generated image           | `/tmp/ircawp.last_imagegen_media.png`        | **Every bot on the machine**       | Yes, until `/tmp` is cleared |
 | Fetch and transcript cache     | `app/lib/cache.py`                           | Process                            | No                           |
 | User preferences               | `<data_dir>/ircawp.db`                       | Per user                           | Yes                          |
 
-Global conversation history is intentional: anyone can continue the last exchange with `+`. The
-flip side is that anyone's message without `+` ends it.
-
-`_plugin_context` gets _reassigned_, so read it as `message_router._plugin_context`. Importing the
-name directly leaves you with a stale copy.
+Conversation sessions are keyed by the frontend's session key
+(`Ircawp_Frontend.get_session_key`; Slack returns the channel ID, and thread replies share
+their channel's session). A `None` key means the shared global session, used by frontends
+that don't provide one. Each session expires `SESSION_TIMEOUT_SECONDS` (5 minutes) after its
+last stored reply, and `/new` ends its channel's session early via
+`message_router.reset_session(session_key)`. History is never truncated; the router warns the
+user once when it grows past `HISTORY_WARN_CHARS` (~64k tokens, estimated at 4 characters per
+token).
 
 ## Plugins
 
@@ -157,7 +164,7 @@ plugin = PluginBase(name="Mine", description="Shown in /help", triggers=["mine"]
   an image, call `media_backend.execute()` and return the path.
 - **`media_backend` can be `None`.** Check before using it.
 - **For follow-ups**, return `{"source_content": text, "source_type": "..."}` as metadata. The full
-  text is then available to `+` questions. See `summarize.py` and `yt.py`.
+  text is then available for follow-up questions in the session. See `summarize.py` and `yt.py`.
 - **For per-user data**, add a `user_id` parameter; it's passed only if you declare it. The store
   is `agent.parent.user_store`. `agent.parent` is `None` when run from `cli.py`.
 - **For `--flags`**, use `app/lib/args.py`.

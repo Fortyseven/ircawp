@@ -51,6 +51,7 @@ class PluginBase:
         agent: Agent,
         media_backend: MediaBackend | None = None,
         user_id: str = "",
+        session_key=None,
     ) -> tuple[str, str | dict, bool, dict]:
         agent.console.log("[black on green]= PluginBase execute: ", query, media)
         if self.media_required and not media:
@@ -62,7 +63,7 @@ class PluginBase:
             media_return = ""
 
             response, outgoing_media, skip_imagegen, meta = self._call_main(
-                query, media, agent, media_backend, user_id
+                query, media, agent, media_backend, user_id, session_key
             )
 
             if outgoing_media and isinstance(outgoing_media, str):
@@ -79,19 +80,30 @@ class PluginBase:
         agent: Agent,
         media_backend: MediaBackend | None,
         user_id: str,
+        session_key=None,
     ):
         """
-        Call the plugin's main, passing user_id only if it accepts it.
+        Call the plugin's main, passing user_id and session_key only if it
+        accepts them.
 
         Existing plugins use the 4-arg signature (query, media, agent,
         media_backend); plugins that need per-user data opt in by adding a
-        user_id parameter (or **kwargs).
+        user_id parameter, and plugins that need conversation-session context
+        (like /new) opt in with a session_key parameter (or **kwargs).
         """
         params = inspect.signature(self.main).parameters
-        accepts_user_id = "user_id" in params or any(
-            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-        )
 
-        if accepts_user_id:
-            return self.main(query, media, agent, media_backend, user_id=user_id)
+        def accepts(name: str) -> bool:
+            return name in params or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+
+        kwargs = {}
+        if accepts("user_id"):
+            kwargs["user_id"] = user_id
+        if accepts("session_key"):
+            kwargs["session_key"] = session_key
+
+        if kwargs:
+            return self.main(query, media, agent, media_backend, **kwargs)
         return self.main(query, media, agent, media_backend)

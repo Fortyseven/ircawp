@@ -75,7 +75,12 @@ class PluginManager:
         return self.resolve_name(name) is not None
 
     def execute_plugin(
-        self, plugin_name: str, message: str, user_id: str, media: List[str] = None
+        self,
+        plugin_name: str,
+        message: str,
+        user_id: str,
+        media: List[str] = None,
+        session_key=None,
     ) -> Tuple[str, Optional[str], bool, dict]:
         """
         Execute a plugin with the given parameters.
@@ -85,6 +90,8 @@ class PluginManager:
             message: The message text (with plugin command removed)
             user_id: The user ID who triggered the plugin
             media: List of media file paths
+            session_key: Conversation session key (e.g. Slack channel ID);
+                forwarded to plugins that declare a `session_key` parameter
 
         Returns:
             Tuple of (response_text, media_filename, skip_imagegen, metadata)
@@ -114,6 +121,7 @@ class PluginManager:
             media=media,
             media_backend=self.imagegen,
             user_id=user_id,
+            session_key=session_key,
         )
 
         if self.debug:
